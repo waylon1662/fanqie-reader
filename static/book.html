@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>书籍详情 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=22">
+<link rel="stylesheet" href="/style.css?v=26">
 <script>
 // 未登录时跳回首页扫码墙（只有登录才能用）
 fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
@@ -29,7 +29,7 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
   <div id="catalogPane"></div>
   <div id="reviewsPane" hidden></div>
 </main>
-<script src="/app.js?v=4"></script>
+<script src="/app.js?v=5"></script>
 <script>
 const bookId = qs("book_id");
 let book = null, inShelf = false, catalog = null, reviewPage = 1, reviewHasMore = false;
@@ -133,7 +133,7 @@ async function loadReviews(page) {
       "<span>" + esc(r.user || "匿名") + "</span>" +
       (r.score != null ? '<span class="stars">' + stars(r.score) + "</span>" : "") +
       '<span style="margin-left:auto">' + esc(fmtTime(r.time)) + "</span></div>" +
-      '<div class="rtext">' + esc(r.text) + "</div>" +
+      '<div class="rtext">' + renderEmojiText(r.text) + "</div>" +
       '<div class="rfoot">👍 ' + (r.likes || 0) + " · 💬 " + (r.replies || 0) + " 条回复</div></div>").join(""));
     if (reviewHasMore) {
       pane.insertAdjacentHTML("beforeend", '<button id="reviewMore" class="more-btn">加载更多书评</button>');

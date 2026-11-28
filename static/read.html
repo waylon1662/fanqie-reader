@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>阅读 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=22">
+<link rel="stylesheet" href="/style.css?v=26">
 <script>
 // 未登录时跳回首页扫码墙（只有登录才能用）
 fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
@@ -232,8 +232,10 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
 
 <!-- 轻提示（书签缎带、加书架失败等用） -->
 <div class="toast" id="toast" hidden></div>
+<!-- 图片灯箱：点评论图放大看原图 -->
+<div class="img-lightbox" id="imgLightbox" hidden><img id="imgLightboxImg" src="" alt=""></div>
 
-<script src="/app.js?v=4"></script>
+<script src="/app.js?v=5"></script>
 <script>
 const bookId = qs("book_id");
 const itemId = qs("item_id");
@@ -1237,6 +1239,24 @@ function closeDrawers() {
   drawer.addEventListener("animationend", finish, { once: true });
   setTimeout(finish, 220); // 兜底：动画事件没触发时也隐藏
 }
+/* 图片灯箱：点评论里的图放大看原图（data-full 是原图地址），点任意处或按 Esc 关。
+   事件委托挂在 document 上，后加载的评论/回复里的图也能点。 */
+function openLightbox(src) {
+  const box = document.getElementById("imgLightbox");
+  const img = document.getElementById("imgLightboxImg");
+  if (!box || !img || !src) return;
+  img.src = src;
+  box.hidden = false;
+}
+function closeLightbox() {
+  const box = document.getElementById("imgLightbox");
+  if (box) { box.hidden = true; document.getElementById("imgLightboxImg").src = ""; }
+}
+document.addEventListener("click", e => {
+  const img = e.target.closest(".c-img");
+  if (img) { openLightbox(img.dataset.full || img.src); return; }
+  if (e.target.closest("#imgLightbox")) closeLightbox();
+});
 function closeComments() {
   const drawer = document.getElementById("commentDrawer");
   const mask = document.getElementById("commentMask");
@@ -1267,8 +1287,15 @@ document.getElementById("commentClose").onclick = closeComments;
 document.getElementById("catalogClose").onclick = closeDrawers;
 
 async function openComments(para, total, chapterItemId) {
+  const chapter = chapterItemId || itemId;
+  // 同一段重复点击：关闭评论区（而不是刷新）
+  if (!document.getElementById("commentDrawer").hidden
+      && para === curPara && chapter === curCommentChapter) {
+    closeComments();
+    return;
+  }
   curPara = para; curSort = 1; curCursor = ""; curTotal = total || 0;
-  curCommentChapter = chapterItemId || itemId;
+  curCommentChapter = chapter;
   // 高亮被点开的那段（起点式：浅底 + 虚线下划线）；一页多章时只在该章的块里找
   document.querySelectorAll(".reader .para.para-active").forEach(p => p.classList.remove("para-active"));
   const blockEl = document.querySelector('.chapter-block[data-item-id="' + curCommentChapter + '"]');
@@ -1292,21 +1319,21 @@ function paraFullText(paraEl) {
 }
 
 /* 起点式评论：左边圆形头像一列，右边名字/正文/meta 一列；
-   meta 行是“时间  回复”，点赞数贴在 meta 行最右；下面是“展示N条回复 ⌄”。 */
+   meta 行是“时间  回复”，点赞数贴在 meta 行最右；下面是“展示N条回复”。 */
 function commentHtml(c) {
   return '<div class="comment" data-cid="' + esc(c.id) + '"><div class="c-avatar">' +
     avatarHtml(c.user, c.avatar) + '</div><div class="c-body">' +
     '<div class="c-head"><span class="uname">' + esc(c.user || "匿名") + "</span>" +
     (c.is_author ? '<span class="tag">作者</span>' : "") +
     (c.badge ? '<span class="tag tag-badge">' + esc(c.badge) + "</span>" : "") + "</div>" +
-    '<div class="ctext">' + esc(c.text) + "</div>" +
-    (c.image ? '<img class="c-img" src="' + esc(c.image) + '" alt="" loading="lazy">' : "") +
+    '<div class="ctext">' + renderEmojiText(c.text) + "</div>" +
+    (c.image ? '<img class="c-img" src="' + esc(c.image) + '" data-full="' + esc(c.image_full || c.image) + '" alt="" loading="lazy">' : "") +
     '<div class="c-meta"><span class="c-time">' + esc(fmtDateTime(c.time)) + "</span>" +
     '<button class="reply-btn" data-cid="' + esc(c.id) + '" data-uid="' + esc(c.userid || "") +
     '" data-uname="' + esc(c.user || "") + '">回复</button>' +
     '<span class="c-like">👍 ' + (c.likes || 0) + "</span></div>" +
     (c.replies
-      ? '<button class="replies-btn" data-cid="' + esc(c.id) + '" data-n="' + c.replies + '">展示 ' + c.replies + " 条回复 ⌄</button>"
+      ? '<button class="replies-btn" data-cid="' + esc(c.id) + '" data-n="' + c.replies + '">展示 ' + c.replies + " 条回复</button>"
       : '<span class="no-replies">暂无回复</span>') +
     '<div class="replies" hidden></div></div></div>';
 }
@@ -1318,8 +1345,8 @@ function replyHtml(r, cid) {
     '<div class="c-head"><span class="uname">' + esc(r.user || "匿名") + "</span>" +
     (r.reply_to ? '<span class="reply-to">回复 ' + esc(r.reply_to) + "</span>" : "") +
     (r.badge ? '<span class="tag tag-badge">' + esc(r.badge) + "</span>" : "") + "</div>" +
-    '<div class="ctext">' + esc(r.text) + "</div>" +
-    (r.image ? '<img class="c-img" src="' + esc(r.image) + '" alt="" loading="lazy">' : "") +
+    '<div class="ctext">' + renderEmojiText(r.text) + "</div>" +
+    (r.image ? '<img class="c-img" src="' + esc(r.image) + '" data-full="' + esc(r.image_full || r.image) + '" alt="" loading="lazy">' : "") +
     '<div class="c-meta"><span class="c-time">' + esc(fmtDateTime(r.time)) + "</span>" +
     '<button class="reply-btn" data-cid="' + esc(cid) + '" data-uid="' + esc(r.userid || "") +
     '" data-uname="' + esc(r.user || "") + '" data-rid="' + esc(r.id) + '">回复</button>' +
@@ -1378,7 +1405,7 @@ function renderReplies(box, cid, replies) {
 async function loadReplies(btn) {
   const cid = btn.dataset.cid;
   const box = btn.closest(".comment").querySelector(".replies");
-  if (!box.hidden && box.dataset.loaded) { box.hidden = true; btn.textContent = "展示 " + btn.dataset.n + " 条回复 ⌄"; return; }
+  if (!box.hidden && box.dataset.loaded) { box.hidden = true; btn.textContent = "展示 " + btn.dataset.n + " 条回复"; return; }
   box.hidden = false;
   if (!box.dataset.loaded) {
     box.innerHTML = '<div class="loading">加载回复中…</div>';
@@ -1388,7 +1415,7 @@ async function loadReplies(btn) {
       renderReplies(box, cid, replies);
     } catch (e) { box.innerHTML = '<div class="error">' + esc(e.message) + "</div>"; }
   }
-  btn.textContent = "收起回复 ⌃";
+  btn.textContent = "收起回复";
 }
 /* 发完回复后刷新该楼的回复列表（直接重拉，不走缓存），并把回复数 +1；
    原来是“暂无回复”的话，把占位换成回复数按钮。 */
@@ -1416,7 +1443,7 @@ async function refreshReplies(cid) {
     } else {
       btn.dataset.n = (parseInt(btn.dataset.n || "0", 10) || 0) + 1;
     }
-    if (btn) btn.textContent = "收起回复 ⌃";
+    if (btn) btn.textContent = "收起回复";
   } catch (e) { box.innerHTML = '<div class="error">' + esc(e.message) + "</div>"; }
 }
 
@@ -1575,6 +1602,8 @@ function renderCatalogDrawer() {
 /* 键盘：←/→ 翻章；Tab/Shift+Tab 在段评打开时切段落；Esc 关最上层的面板。
    输入框/文本框里不劫持；面板/弹窗打开时不翻章（Esc 除外）。 */
 function closeTopmost() {
+  const lb = document.getElementById("imgLightbox");
+  if (lb && !lb.hidden) { closeLightbox(); return; }
   const fb = document.getElementById("feedbackModal");
   if (!fb.hidden) { closeFeedback(); return; }
   const gd = document.getElementById("guideModal");
@@ -1627,17 +1656,18 @@ function positionSideControls() {
     return;
   }
   cluster.style.display = "";
-  const panelOpen = !document.getElementById("commentDrawer").hidden;
-  if (panelOpen) {
-    // 段评打开时工具栏留在最右侧，但离屏边 24px（不贴边），面板在它左边（right:108px），
-    // 两边隔 16px 不重叠，工具栏一直可见、不被盖住。
-    cluster.style.right = "24px";
-    return;
-  }
+  // 工具栏左缘与正文/段评右缘的间距统一 32px：关闭时贴正文，打开时贴段评面板。
+  // 面板紧贴正文右边（layout gap:0），所以打开时右缘 = 正文右缘 + 面板宽；
+  // 面板宽用 offsetWidth 量（不受入场位移动画 transform 影响），兜底 380。
+  const GAP = 32, W = 68;
   const anchor = document.querySelector(".reader-col");
   if (!anchor) return;
   const r = anchor.getBoundingClientRect();
-  const clusterRight = Math.max(8, vw - (r.right + 32 + 68));
+  let rightEdge = r.right;
+  if (!document.getElementById("commentDrawer").hidden) {
+    rightEdge = r.right + (document.getElementById("commentDrawer").offsetWidth || 380);
+  }
+  const clusterRight = Math.max(8, vw - (rightEdge + GAP + W));
   cluster.style.right = clusterRight + "px";
 }
 

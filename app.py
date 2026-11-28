@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """番茄小说个人阅读站 v1 — HTTP 服务（标准库 http.server，无额外依赖）。
 
-监听 127.0.0.1:8091（建议由反向代理 + 认证对外提供 HTTPS 访问）。
+监听 127.0.0.1:8091（由 Caddy + Authelia 对外提供 HTTPS）。
 日志只记方法、路径、状态、耗时，绝不记请求体、设备身份或密钥。
 """
+import hashlib
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+
+import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fanqie  # noqa: E402
@@ -34,6 +39,109 @@ STATIC_FILES = {
     "login-bg/bg3.webp": ("login-bg/bg3.webp", "image/webp"),
     "login-bg/bg4.webp": ("login-bg/bg4.webp", "image/webp"),
 }
+
+# ---- 头像代理（/api/avatar）----
+# 书友头像是番茄 CDN 的 HEIC 图（.heic 后缀），Chrome/Firefox 解不了，
+# 只能显示一个字。代理把它拉下来转成 JPEG 再吐给浏览器，并强制 https
+# （原 URL 常是 http，HTTPS 页面会拦混合内容）。只允许番茄/字节图片域名，
+# 防止被拿去当任意 URL 代理（SSRF）。转好的图按 URL 哈希落盘缓存。
+AVATAR_CACHE_DIR = os.path.join(BASE_DIR, "avatar-cache")
+AVATAR_ALLOWED_SUFFIXES = (".fqnovelpic.com", ".byteimg.com",
+                           ".toutiaoimg.com", ".byteimg.net")
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+_HEIC_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis",
+                b"hevm", b"hevs", b"mif1", b"msf1")
+
+
+def _is_heic(data, ctype):
+    """按 Content-Type 或文件头（ftyp box）判断是不是 HEIC/HEIF。"""
+    if ctype and ("heic" in ctype or "heif" in ctype):
+        return True
+    if len(data) >= 12 and data[4:8] == b"ftyp":
+        return data[8:12] in _HEIC_BRANDS
+    return False
+
+
+def _avatar_fetch(url):
+    """拉一张头像并在需要时转 JPEG。返回 (bytes, content_type)，失败返回 None。
+    结果按 URL 哈希落盘缓存，命中直接读盘。"""
+    try:
+        os.makedirs(AVATAR_CACHE_DIR, exist_ok=True)
+    except OSError:
+        return None
+    key = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    cache_path = os.path.join(AVATAR_CACHE_DIR, key + ".jpg")
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, "rb") as f:
+                return f.read(), "image/jpeg"
+        except OSError:
+            pass
+    try:
+        r = requests.get(url, timeout=10, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                          "AppleWebKit/537.36 (KHTML, like Gecko) "
+                          "Chrome/120.0 Safari/537.36",
+            "Referer": "https://www.fanqie.com/",
+        })
+        if r.status_code != 200:
+            return None
+        data = r.content
+        if not data or len(data) > AVATAR_MAX_BYTES:
+            return None
+        ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+        if _is_heic(data, ctype):
+            # heif-convert（libheif-examples）转 JPEG；转失败就放弃，不回原图
+            #（浏览器解不了 HEIC，回了也是坏图）。
+            with tempfile.NamedTemporaryFile(
+                    suffix=".heic", dir=AVATAR_CACHE_DIR,
+                    delete=False) as src:
+                src.write(data)
+                src_path = src.name
+            dst_path = src_path + ".jpg"
+            try:
+                p = subprocess.run(
+                    ["heif-convert", src_path, dst_path],
+                    capture_output=True, timeout=20)
+                if p.returncode != 0 or not os.path.exists(dst_path):
+                    return None
+                with open(dst_path, "rb") as f:
+                    data = f.read()
+                ctype = "image/jpeg"
+            finally:
+                for p in (src_path, dst_path):
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+        if ctype not in ("image/jpeg", "image/png", "image/webp",
+                         "image/gif", "image/avif"):
+            ctype = "image/jpeg"
+        try:
+            with open(cache_path, "wb") as f:
+                f.write(data)
+        except OSError:
+            pass
+        return data, ctype
+    except Exception:
+        return None
+
+
+def _avatar_allowed(url):
+    """只放行番茄/字节图片域名，且强制走 https。返回归一化后的 URL 或 None。"""
+    try:
+        u = urlparse(url)
+    except Exception:
+        return None
+    host = (u.hostname or "").lower()
+    if not host or not any(host.endswith(s) for s in AVATAR_ALLOWED_SUFFIXES):
+        return None
+    if u.scheme == "http":
+        url = "https://" + url[len("http://"):]
+    elif u.scheme != "https":
+        return None
+    return url
+
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -219,6 +327,27 @@ class Handler(BaseHTTPRequestHandler):
             cursor = (q.get("cursor") or [""])[0]
             self._send_json({"ok": True,
                              "data": fanqie.comment_replies(parts[2], cursor)})
+            return 200
+
+        if path == "/api/avatar":
+            # ?u=<头像原 URL>：只代理番茄/字节图片域名，HEIC 转 JPEG 后返回。
+            # 失败时回 502，前端 onerror 会退到文字首字母头像。
+            raw = (q.get("u") or [""])[0].strip()
+            url = _avatar_allowed(raw) if raw else None
+            if not url:
+                self._send_json({"ok": False, "error": "头像地址不合法"}, 400)
+                return 400
+            got = _avatar_fetch(url)
+            if not got:
+                self._send_json({"ok": False, "error": "头像拉取失败"}, 502)
+                return 502
+            body, ctype = got
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
             return 200
 
         if path == "/api/auth/status":

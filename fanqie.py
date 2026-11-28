@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""番茄小说个人阅读站 — 后端接口层。
+"""番茄小说个人阅读站 v1 — 后端接口层。
 
 数据流（全部已验证，见 ~/workspace/fanqie-reader/ 下的 *_CHECK.md）：
   搜索/详情/目录/书评/评分：官网 + App 网关 SSDK，无需登录、无需签名。
@@ -438,6 +438,28 @@ def _first_image_url(obj, depth=0):
     return ""
 
 
+def _full_image_url(obj, depth=0):
+    """抠原图 URL（点开放大用）：优先 expand_web_url，其次 web_url，
+    都没有就退回 _first_image_url 找到的展示图。"""
+    if depth > 3 or obj is None:
+        return ""
+    if isinstance(obj, dict):
+        for key in ("expand_web_url", "web_url"):
+            v = obj.get(key)
+            if isinstance(v, str) and v.startswith("http"):
+                return v
+        for v in obj.values():
+            u = _full_image_url(v, depth + 1)
+            if u:
+                return u
+    elif isinstance(obj, list):
+        for v in obj:
+            u = _full_image_url(v, depth + 1)
+            if u:
+                return u
+    return ""
+
+
 def _norm_comment(cm):
     """归一化一条段评/回复。字段缺失时容错为空。
     官方不给楼层和属地，所以 meta 行只显示时间（起点的“x楼 · 属地”无法还原）。"""
@@ -458,6 +480,7 @@ def _norm_comment(cm):
         "is_author": bool(tag.get("is_author")),
         "badge": badge,
         "image": _first_image_url(content.get("image_data_list")),
+        "image_full": _full_image_url(content.get("image_data_list")) or _first_image_url(content.get("image_data_list")),
         "likes": stat.get("digg_count", 0),
         "replies": stat.get("reply_count", 0),
         "time": common.get("create_timestamp", 0),
@@ -468,7 +491,7 @@ def _norm_comment(cm):
 def _comment_list_raw(book_id, item_id, para, cursor="", sort=1, count=20):
     """comment/list 原始一页（sort 直接透传给番茄接口）。
     compliance_status 必须是 "1"：用 "0" 时刚发的新评论（待审）会被过滤掉，
-    列表里看不到（实测：刚发布的单字评论在 cs=0 时 total=2 不见，
+    列表里看不到（2026-11-28 实测：单字评论 "1" 在 cs=0 时 total=2 不见，
     cs=1 时 total=3 出现；App 也是这么显示的）。读接口三处（idea/list、
     comment/list、reply/list）都用 "1"；写接口（add/reply）保持 "0" 不动。"""
     device = load_device()
