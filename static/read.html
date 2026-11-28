@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>阅读 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=21">
+<link rel="stylesheet" href="/style.css?v=22">
 <script>
 // 未登录时跳回首页扫码墙（只有登录才能用）
 fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
@@ -140,13 +140,13 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
 <!-- 右侧控件组：悬浮工具栏（起点式，宽屏才显示；JS 贴着正文/段评区放） -->
 <div class="side-cluster" id="sideCluster">
   <div class="side-toolbar">
-    <button class="tool-btn" id="toolCatalog" title="目录"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><rect x="3.5" y="4.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="10.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="16.5" width="3" height="3" rx="0.5"/></svg></span><span class="t-txt">目录</span></button>
-    <button class="tool-btn" id="toolDetail" title="书详情"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span><span class="t-txt">书详情</span></button>
     <button class="tool-btn" id="toolShelf" title="加入书架"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 12h16"/><path d="M8 7.5V12"/><path d="M11.5 7.5V12"/><path d="M15 7.5V12"/><path d="M8 15.5V20"/><path d="M12 15.5V20"/><path d="M16 15.5V20"/></svg></span><span class="t-txt">加书架</span></button>
-    <button class="tool-btn" id="toolNight" title="夜间"><span class="t-ico"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 0 1 10.5 4 8.5 8.5 0 1 0 20 13.5z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></svg></span><span class="t-txt">夜间</span></button>
+    <button class="tool-btn" id="toolDetail" title="书籍详情"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span><span class="t-txt">书籍详情</span></button>
+    <button class="tool-btn" id="toolCatalog" title="目录"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><rect x="3.5" y="4.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="10.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="16.5" width="3" height="3" rx="0.5"/></svg></span><span class="t-txt">目录</span></button>
     <button class="tool-btn" id="toolSettings" title="设置"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="t-txt">设置</span></button>
+    <button class="tool-btn" id="toolNight" title="夜间"><span class="t-ico"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 0 1 10.5 4 8.5 8.5 0 1 0 20 13.5z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></svg></span><span class="t-txt">夜间</span></button>
     <button class="tool-btn" id="toolSync" title="同步进度到官方，手机 App 上接着读"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span><span class="t-txt">同步</span></button>
-    <button class="tool-btn" id="toolHome" title="回书架"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span><span class="t-txt">回书架</span></button>
+    <button class="tool-btn" id="toolHome" title="书架"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span><span class="t-txt">书架</span></button>
   </div>
   <button class="side-top" id="toolTop" title="回到顶部" hidden><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></span><span class="t-txt">顶部</span></button>
 </div>
@@ -272,7 +272,7 @@ const FONTS = {
 };
 const FONT_MAIN = ["hei", "song", "kai"];      // 正文字体常驻三个（起点顺序：黑体/宋体/楷体）
 const FONT_MORE = ["yahei", "serif", "sans"];  // 其余的放 … 菜单里
-/* 默认设置按起点来：黑体 18px、栏宽 800。已存的个人设置会覆盖默认值
+/* 默认设置按起点来：黑体 18px、栏宽 800。已存的设置（宋体/24/1.9/米色/自动/章节翻页/段评开）
    在 loadSettings 里优先于默认，不会被这行改掉。 */
 const DEFAULT_SETTINGS = { font: "hei", size: 18, lineHeight: 1.9, width: 800, theme: "white", comments: true, pageMode: "chapter", v: 4 };
 function settingsKey() { return "fq-settings:" + (bookId || "default"); }
@@ -477,7 +477,7 @@ document.getElementById("resetSettings").onclick = () => {
   try { localStorage.removeItem(settingsKey()); } catch (e) {}
   saveSettings(); applySettings();
 };
-/* 右侧悬浮工具栏（起点式）：目录 / 书详情 / 加书架 / 夜间 / 设置 */
+/* 右侧悬浮工具栏（起点式）：书架状态 / 书籍详情 / 目录 / 设置 / 夜间 / 同步 / 书架 */
 document.getElementById("mShelf").onclick = () => { location.href = "/"; };
 /* 目录：起点式居中大面板（CSS 居中定位置，不贴工具栏按钮） */
 document.getElementById("toolCatalog").onclick = () => {
@@ -522,6 +522,81 @@ document.getElementById("toolShelf").onclick = async () => {
     showToast("操作失败：" + (e.message || "请重试"));
   } finally { btn.disabled = false; }
 };
+/* 工具栏拖动排序：按住按钮拖到想放的位置松手，顺序存到本浏览器（localStorage），下次打开还用这个顺序。回到顶部不参与排序。 */
+const TOOLBAR_ORDER_KEY = "fq-toolbar-order";
+const TOOLBAR_DEFAULT = ["toolShelf", "toolDetail", "toolCatalog", "toolSettings", "toolNight", "toolSync", "toolHome"];
+function applyToolbarOrder() {
+  const bar = document.querySelector(".side-toolbar");
+  if (!bar) return;
+  let order = TOOLBAR_DEFAULT.slice();
+  try {
+    const saved = JSON.parse(localStorage.getItem(TOOLBAR_ORDER_KEY) || "null");
+    if (Array.isArray(saved)) {
+      const known = saved.filter(id => TOOLBAR_DEFAULT.includes(id));
+      const missing = TOOLBAR_DEFAULT.filter(id => !known.includes(id));
+      order = known.concat(missing);
+    }
+  } catch (e) {}
+  order.forEach(id => { const b = document.getElementById(id); if (b) bar.appendChild(b); });
+}
+function saveToolbarOrder() {
+  const bar = document.querySelector(".side-toolbar");
+  if (!bar) return;
+  try {
+    localStorage.setItem(TOOLBAR_ORDER_KEY, JSON.stringify(Array.from(bar.querySelectorAll(".tool-btn")).map(b => b.id)));
+  } catch (e) {}
+}
+function initToolbarDrag() {
+  const bar = document.querySelector(".side-toolbar");
+  if (!bar) return;
+  let dragId = null;
+  const clearMarks = () => bar.querySelectorAll(".drop-before,.drop-after").forEach(el => el.classList.remove("drop-before", "drop-after"));
+  bar.querySelectorAll(".tool-btn").forEach(btn => {
+    btn.draggable = true;
+    btn.addEventListener("dragstart", e => {
+      dragId = btn.id;
+      btn.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", btn.id);
+    });
+    btn.addEventListener("dragend", () => {
+      dragId = null;
+      btn.classList.remove("dragging");
+      clearMarks();
+    });
+    btn.addEventListener("dragover", e => {
+      if (!dragId || dragId === btn.id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      const r = btn.getBoundingClientRect();
+      clearMarks();
+      btn.classList.add((e.clientY - r.top) < r.height / 2 ? "drop-before" : "drop-after");
+    });
+    btn.addEventListener("dragleave", () => btn.classList.remove("drop-before", "drop-after"));
+    btn.addEventListener("drop", e => {
+      if (!dragId || dragId === btn.id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dragged = document.getElementById(dragId);
+      if (!dragged) return;
+      const r = btn.getBoundingClientRect();
+      if ((e.clientY - r.top) < r.height / 2) bar.insertBefore(dragged, btn);
+      else bar.insertBefore(dragged, btn.nextSibling);
+      clearMarks();
+      saveToolbarOrder();
+    });
+  });
+  /* 拖到工具栏底部的空白处：放到最后 */
+  bar.addEventListener("dragover", e => { if (dragId) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } });
+  bar.addEventListener("drop", e => {
+    if (!dragId) return;
+    e.preventDefault();
+    const dragged = document.getElementById(dragId);
+    if (dragged) { bar.appendChild(dragged); clearMarks(); saveToolbarOrder(); }
+  });
+}
+applyToolbarOrder();
+initToolbarDrag();
 /* 翻页方式切换 */
 document.querySelectorAll("#pageModeOpts button").forEach(b =>
   b.onclick = () => { if ((settings.pageMode || "scroll") !== b.dataset.mode) setPageMode(b.dataset.mode); });
@@ -610,7 +685,7 @@ function fmtCount(n) {
   if (/^\d+$/.test(s)) return Number(s).toLocaleString("en-US");
   return s;
 }
-/* 官方 creationStatus 是数字码：0 连载中，1 已完结。
+/* 官方 creationStatus 是数字码：0 连载中，1 已完结（连载书的 status 是 '0'）。
    已经是文字就直接用；空就返回 ""，调用方会省略这一列。 */
 function statusText(s) {
   if (s === "0" || s === 0) return "连载中";

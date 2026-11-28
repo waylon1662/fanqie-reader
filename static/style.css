@@ -231,6 +231,10 @@ body.reader-page.topbar-hidden .topbar { transform: translateY(-100%); }
 .tool-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 68px; height: 68px; padding: 0; border: 1px solid var(--line, #e6e6e6); border-radius: 12px; background: var(--paper, #fff); box-shadow: 0 2px 10px rgba(0,0,0,.08); color: var(--text, #1a1a1a); font-size: 12px; cursor: pointer; }
 .tool-btn:hover { border-color: var(--accent); color: var(--accent); }
 .tool-btn.active { color: var(--accent); }
+/* 工具栏拖动排序：拖起的按钮半透明，目标位置上方/下方出现一条红线 */
+.tool-btn.dragging { opacity: .45; }
+.tool-btn.drop-before { box-shadow: 0 2px 10px rgba(0,0,0,.08), 0 -3px 0 0 var(--accent, #e4393c); }
+.tool-btn.drop-after { box-shadow: 0 2px 10px rgba(0,0,0,.08), 0 3px 0 0 var(--accent, #e4393c); }
 /* 起点式线形图标：23px 细线 SVG，跟着按钮颜色走（active 时变红） */
 .tool-btn .t-ico { line-height: 1; display: flex; align-items: center; justify-content: center; }
 .tool-btn .t-ico svg { width: 23px; height: 23px; display: block; }
