@@ -52,6 +52,9 @@ body[data-theme="white"], body[data-theme="beige"], body[data-theme="night"], bo
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover { color: #fff; opacity: .9; }
 .btn:disabled { opacity: .4; cursor: default; }
+/* .btn 的 display:inline-flex 会盖掉 hidden 属性（退出/登录按钮、二维码刷新按钮
+   的显隐都靠 hidden），必须显式让 hidden 生效 */
+.btn[hidden] { display: none; }
 .btn.settings-btn {
   background: var(--accent); border-color: var(--accent); color: #fff;
   font-weight: 700; box-shadow: 0 2px 8px rgba(192,57,43,.35);
@@ -170,27 +173,30 @@ body[data-theme="white"], body[data-theme="beige"], body[data-theme="night"], bo
 .crumb a:hover { color: var(--accent); text-decoration: none; }
 .crumb a:last-child { color: var(--text); font-weight: 700; }
 .crumb .crumb-sep { margin: 0 8px; color: var(--muted); }
-/* 书籍信息是整块阅读区的第一节（不再是单独的圆角卡片）：无边框、无圆角、无阴影、无单独底色，
-   跟正文共用 .reader-col 的纸色；顶上就是首栏的底边横线，不再另画线、不留空隙 */
+/* 书籍信息是整页式扉页（起点书页式）：封面/书名/作者/数据列/书友行/标签/版权
+   全部居中纵排、留白舒展，跟正文共用 .reader-col 的纸色；顶上就是首栏的底边横线，
+   不再另画线、不留空隙。数据列是起点式的值在上（大）、标签在下（小）。 */
 .book-info-card {
-  position: relative; display: flex; gap: 16px; margin-top: 0; padding: 20px;
+  position: relative; display: flex; flex-direction: column; align-items: center;
+  text-align: center; margin-top: 0; padding: 56px 20px 48px;
 }
-.bi-cover { width: 84px; height: 112px; object-fit: cover; border-radius: 8px; background: #ddd; flex: none; }
-.bi-main { flex: 1; min-width: 0; }
-.bi-title { font-size: 20px; font-weight: 800; line-height: 1.3; }
-.bi-author { font-size: 14px; color: var(--muted); margin-top: 6px; }
-.bi-cols { display: flex; gap: 0; margin-top: 14px; }
-.bi-col { flex: 1; min-width: 0; padding: 0 12px; border-left: 1px solid var(--line, #e6e6e6); }
+.bi-cover { width: 150px; height: 200px; object-fit: cover; border-radius: 4px; background: #ddd; flex: none; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.bi-main { width: 100%; min-width: 0; }
+.bi-title { font-size: 28px; font-weight: 800; line-height: 1.3; margin-top: 24px; }
+.bi-author { font-size: 15px; color: var(--muted); margin-top: 10px; }
+.bi-cols { display: flex; justify-content: center; flex-wrap: wrap; gap: 0; margin-top: 28px; }
+.bi-col { display: flex; flex-direction: column; align-items: center; min-width: 120px; padding: 0 24px; border-left: 1px solid var(--line, #e6e6e6); }
 .bi-col:first-child { padding-left: 0; border-left: none; }
-.bi-col-k { display: block; font-size: 12px; color: var(--muted); }
-.bi-col-v { display: block; font-size: 15px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bi-journey { font-size: 13px; color: var(--muted); margin-top: 12px; line-height: 1.6; }
-.bi-tags { font-size: 12px; color: var(--muted); margin-top: 6px; }
-.bi-copy { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.6; padding-right: 28px; }
-.bi-bookmark { position: absolute; right: 14px; bottom: 14px; border: none; background: none; font-size: 20px; cursor: pointer; opacity: .7; }
+.bi-col:last-child { padding-right: 0; }
+.bi-col-v { order: 1; display: block; font-size: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.bi-col-k { order: 2; display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.bi-journey { font-size: 14px; color: var(--muted); margin-top: 24px; line-height: 1.6; }
+.bi-tags { font-size: 13px; color: var(--muted); margin-top: 10px; }
+.bi-copy { font-size: 12px; color: var(--muted); margin-top: 16px; line-height: 1.6; }
+.bi-bookmark { position: absolute; right: 20px; top: 20px; border: none; background: none; font-size: 20px; cursor: pointer; opacity: .7; }
 .bi-bookmark:hover { opacity: 1; }
-/* 讨论热烈横幅是整块阅读区的一节：无边框、无圆角、无单独底色，只留一条顶边横线跟书卡分隔 */
-.hot-banner { display: flex; align-items: center; gap: 8px; margin-top: 0; padding: 10px 16px;
+/* 讨论热烈横幅是整块阅读区的一节：无边框、无圆角、无单独底色，只留一条顶边横线跟书卡分隔，内容居中 */
+.hot-banner { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 0; padding: 10px 16px;
   border-top: 1px solid var(--line, #e6e6e6);
   font-size: 14px; color: var(--text); }
 .hot-banner[hidden] { display: none; }
@@ -201,23 +207,27 @@ body[data-theme="white"], body[data-theme="beige"], body[data-theme="night"], bo
    .topbar-inner 和 .crumb，这样首栏左右的页边跟下面的页边是同一个底色、竖向统一，
    而首栏内容（品牌行 + 面包屑行）跟正文是一整块纸色 */
 body.reader-page .topbar { transition: transform .25s ease; background: var(--page-bg); border-bottom: none; box-shadow: none; }
-body.reader-page .topbar-inner { max-width: var(--reader-width, 760px); padding: 10px 48px; background: var(--paper); }
+/* 首栏收紧：固定 48px 高（跟评论区标题栏同高，两条分割线对齐），内容垂直居中；
+   底边画一条分割线，跟正文列顶的面包屑上边框是同一条线位，首栏和正文之间有一条干净的分隔 */
+body.reader-page .topbar-inner { max-width: var(--reader-width, 760px); height: 48px; padding: 0 48px; background: var(--paper); border-bottom: 1px solid var(--line, #e6e6e6); }
 @media (max-width: 640px) {
   body.reader-page .topbar-inner { padding: 10px 20px; }
 }
-/* 面包屑是首栏里单独的一栏：比原来放大（13px → 15px），上下留出行高，
-   跟品牌行之间用一条横线隔开，底边再画一条横线跟正文分隔；
-   跟 .topbar-inner 同宽同缩进，文字跟品牌对齐；书名没加载出来前先占位，避免首栏高度跳变 */
-body.reader-page .topbar .crumb { max-width: var(--reader-width, 760px); margin: 0 auto; padding: 8px 48px 10px; font-size: 15px; background: var(--paper); border-top: 1px solid var(--line, #e6e6e6); border-bottom: 1px solid var(--line, #e6e6e6); }
-body.reader-page .topbar .crumb[hidden] { display: block; visibility: hidden; }
+/* 面包屑在正文列顶部（原来在首栏里，首栏多一行导致评论区顶部留白）：
+   跟正文同宽同缩进，文字跟章节正文对齐；书名没加载出来前直接不占位，
+   避免正文列顶部留空白（原来在首栏里要占位防首栏跳变，现在不需要了）；
+   上边框去掉（首栏底边已有一条分割线，避免双线），只留底边跟书卡分隔 */
+/* 面包屑行高定死 36px（原来约 52px，上下两条分割线距离太大、文字偏下）：
+   用 flex 上下居中，文字在两条分割线之间严格居中，不再受行高影响 */
+body.reader-page .reader-col .crumb { display: flex; align-items: center; height: 36px; margin: 0; padding: 0 48px; font-size: 15px; background: var(--paper); border-bottom: 1px solid var(--line, #e6e6e6); }
+body.reader-page .reader-col .crumb[hidden] { display: none; }
 @media (max-width: 640px) {
-  body.reader-page .topbar .crumb { padding: 8px 20px 8px; }
+  body.reader-page .reader-col .crumb { padding: 8px 20px 8px; }
 }
-/* 窄屏首栏是 fixed 单行：面包屑在窄屏不显示，避免首栏变高盖住正文；
-   品牌行自己带底边横线跟正文分隔（面包屑那条线窄屏没有） */
+/* 窄屏面包屑不显示 */
 @media (max-width: 1180px) {
-  body.reader-page .topbar .crumb,
-  body.reader-page .topbar .crumb[hidden] { display: none; }
+  body.reader-page .reader-col .crumb,
+  body.reader-page .reader-col .crumb[hidden] { display: none; }
   body.reader-page .topbar-inner { border-bottom: 1px solid var(--line, #e6e6e6); }
 }
 .topbar-account { font-size: 14px; color: var(--muted, #8a8a8a); white-space: nowrap; }
@@ -391,7 +401,7 @@ body.hide-comments .reader .para.has-comments { cursor: default; }
   box-shadow: 0 1px 8px rgba(0,0,0,.06); display: flex; flex-direction: column;
 }
 .comment-panel[hidden] { display: none; }
-.comment-panel header { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-bottom: 1px solid var(--line, #e6e6e6); }
+.comment-panel header { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px; border-bottom: 1px solid var(--line, #e6e6e6); }
 .comment-panel header h2 { font-size: 17px; font-weight: 700; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .comment-panel header button { width: 28px; height: 28px; border: none; border-radius: 50%; background: var(--bubble-bg, #f0f0f0); color: var(--muted); font-size: 15px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
 .comment-panel .drawer-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 16px; min-height: 0; }
@@ -425,26 +435,24 @@ body.hide-comments .reader .para.has-comments { cursor: default; }
   /* 起点式评论栏：固定在屏幕右侧整栏（满高），只留一条左边框跟正文分隔；
      右边给工具栏留位：面板右缘离屏边 108px（工具栏 68px 宽 + 右边 24px + 间隙 16px），
      工具栏留在最右侧、一直可见，不会被面板盖住。
-     不再是正文旁边的悬浮圆角卡片 */
+     直接从最顶上出现：position: fixed + top: 0，盖住首栏在面板区域的空白底色，
+     标题紧贴屏幕顶；left 用正文+面板整体居中的算式，跟正文列右缘对齐；
+     z-index 60 高于首栏(50)，只盖首栏空白处，不盖品牌/登录按钮（面板左缘在正文右缘，
+     登录按钮在首栏内右缘，二者不重叠）；低于设置遮罩(75)/设置面板(80)/目录(95)。
+     面板脱离文档流后，正文列靠 body.comments-open .reader-layout 的右边距居中。 */
   .comment-panel {
-    /* 层级：评论区跟正文同一层（z-index 20），低于首栏(50)/工具栏(40)/遮罩(75/90)/二级菜单(80/95)；
-       工具栏的二级菜单（设置/目录）永远在最顶层，不会被评论区遮住。
-       跟着正文：不再 fixed 在屏边，而是 reader-layout 里的 flex 项，紧贴正文列右边，
-       跟正文列一起居中；sticky 让它滚动时留在视口内 */
-    position: sticky; top: 0; z-index: 20;
-    flex: 0 0 360px; width: 360px; max-width: 360px; height: 100vh; max-height: 100vh;
+    position: fixed; top: 0; left: calc((100% + var(--reader-width, 760px) - 360px) / 2); z-index: 60;
+    width: 360px; max-width: 360px; height: 100vh; max-height: 100vh;
     margin-top: 0; border: none; border-left: 1px solid var(--line, #e6e6e6);
     border-radius: 0; box-shadow: none;
   }
-  /* 面板打开时：正文列 + 评论区作为一个整体居中（评论区紧贴正文列右边，跟着正文走）；
-     body 不再留 468px 右边距（面板已在文档流里占位，不再是 fixed 悬浮）；
+  /* 面板打开时：正文列在去掉面板宽的剩余空间里居中（面板已脱离文档流，不再占 flex 位）；
      首栏跟正文列左对齐（左 margin 算出面板占的 360px，让首栏左缘跟正文列左缘对齐）；
      工具栏保持可见、留在最右侧（right:24px，离屏边更远），由 positionSideControls 定位，
      不再藏起来 */
-  body.comments-open .reader-layout { max-width: none; padding: 0; justify-content: center; gap: 0; }
+  body.comments-open .reader-layout { max-width: none; padding: 0; justify-content: center; gap: 0; margin-left: 0; margin-right: 360px; }
   body.comments-open .reader-col .reader { padding-right: 24px; }
   body.comments-open .topbar-inner { margin-left: calc((100% - var(--reader-width, 760px) - 360px) / 2); margin-right: auto; }
-  body.comments-open .topbar .crumb { margin-left: calc((100% - var(--reader-width, 760px) - 360px) / 2); margin-right: auto; }
 }
 
 /* 设置遮罩：点外面关面板（轻遮，改设置时正文还能看清） */
@@ -608,6 +616,19 @@ body.hide-comments .reader .para.has-comments { cursor: default; }
 .login-wall-brand { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; color: #fff; }
 .login-wall-brand img { width: 28px; height: 28px; border-radius: 7px; }
 .login-wall-brand small { font-size: 13px; font-weight: 400; opacity: .75; }
+/* 登录墙右上角关闭按钮：不登录也能关掉墙继续逛 */
+.login-wall-close {
+  margin-left: auto;
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.login-wall-close:hover { background: rgba(255, 255, 255, 0.25); }
 .login-wall-body { flex: 1; display: flex; align-items: center; justify-content: center; gap: 64px; padding: 24px 32px; max-width: 1080px; width: 100%; margin: 0 auto; }
 .login-slogan { flex: 1; min-width: 0; }
 .slogan-cn { font-family: "Songti SC", "Noto Serif CJK SC", "STSong", serif; font-size: 54px; font-weight: 700; line-height: 1.3; letter-spacing: 2px; }

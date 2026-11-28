@@ -5,12 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>书籍详情 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=40">
 <script>
-// 未登录时跳回首页扫码墙（只有登录才能用）
-fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
-  if (!d.data || !d.data.logged_in) location.replace("/");
-}).catch(function () {});
+// 不登录也能看书详情；顶栏只显示登录态（登录按钮 / 已登录名字），不强制跳转
 </script>
 </head>
 <body data-theme="white">
@@ -18,6 +15,10 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
   <div class="topbar-inner">
     <a class="brand" href="/"><img class="brand-icon" src="/favicon.png" alt="">番茄小说</a>
     <span class="spacer"></span>
+    <span id="authArea" class="auth-area">
+      <span id="authName" class="auth-name" hidden></span>
+      <button class="btn primary" id="loginBtn" hidden>登录</button>
+    </span>
   </div>
 </header>
 <main class="wrap">
@@ -34,6 +35,22 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
 const bookId = qs("book_id");
 let book = null, inShelf = false, catalog = null, reviewPage = 1, reviewHasMore = false;
 let shelfItems = []; // loadHead 里已拉过的书架，开始阅读时直接复用，不再多问一次 /api/shelf
+
+/* 顶栏登录态（不强制登录）：已登录显示名字，未登录显示登录按钮（点去首页扫码） */
+(function () {
+  var nameEl = document.getElementById("authName");
+  var loginEl = document.getElementById("loginBtn");
+  if (!nameEl || !loginEl) return;
+  loginEl.onclick = function () { location.href = "/?login=1"; };
+  fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
+    if (d && d.data && d.data.logged_in) {
+      nameEl.textContent = "已登录：" + (d.data.name || "账号书架");
+      nameEl.hidden = false;
+    } else {
+      loginEl.hidden = false;
+    }
+  }).catch(function () { loginEl.hidden = false; });
+})();
 
 async function loadHead() {
   try {

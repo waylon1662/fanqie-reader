@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """番茄小说个人阅读站 v1 — HTTP 服务（标准库 http.server，无额外依赖）。
 
-监听 127.0.0.1:8091（由 Caddy + Authelia 对外提供 HTTPS）。
+监听 127.0.0.1:8091（由 Caddy + Authelia 对外提供 HTTPS 访问）。
 日志只记方法、路径、状态、耗时，绝不记请求体、设备身份或密钥。
 """
 import hashlib
@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import traceback
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -25,6 +26,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 HOST = os.environ.get("FQ_HOST", "127.0.0.1")
 PORT = int(os.environ.get("FQ_PORT", "8091"))
+# 公开托管多用户开关：FQ_MULTI_USER=1 时按浏览器 cookie（fq_uid）区分用户，
+# 每人的番茄会话/书架互不干扰。未开启时（默认，私人站）不设 cookie、不分用户。
+MULTI_USER = os.environ.get("FQ_MULTI_USER", "") in ("1", "true", "yes", "on")
 
 STATIC_FILES = {
     "": ("index.html", "text/html; charset=utf-8"),
@@ -224,6 +228,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._maybe_set_uid_cookie()
         self.end_headers()
         self.wfile.write(body)
 
@@ -249,8 +254,39 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         else:
             self.send_header("Cache-Control", "public, max-age=86400")
+        self._maybe_set_uid_cookie()
         self.end_headers()
         self.wfile.write(body)
+
+    # ---- 多用户：按 cookie 区分用户 ----
+    def _maybe_set_uid_cookie(self):
+        uid = getattr(self, "_pending_uid", None)
+        if uid:
+            self.send_header(
+                "Set-Cookie",
+                "fq_uid=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax" % uid)
+            self._pending_uid = None
+
+    def _begin_request(self):
+        """解析本次请求属于哪个用户（多用户模式才分用户）。
+        返回 fanqie 上下文 token，请求结束时用 fanqie.reset_user 还原。
+        未开启多用户时返回 None，不设 cookie。"""
+        if not MULTI_USER:
+            return None
+        uid = None
+        try:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "fq_uid" and v:
+                    uid = v.strip()
+                    break
+        except Exception:
+            uid = None
+        # 只认 32 位 hex（uuid4().hex），别的都当作无效、重新发一个
+        if not uid or len(uid) != 32 or any(c not in "0123456789abcdef" for c in uid.lower()):
+            uid = uuid.uuid4().hex
+            self._pending_uid = uid
+        return fanqie.set_user(uid)
 
     def _read_body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -264,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- routing ----
     def do_GET(self):
         t0 = time.time()
+        token = self._begin_request()
         try:
             status = self._route_get()
         except NotLoggedIn:
@@ -280,10 +317,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             status = 500
+        finally:
+            if token is not None:
+                fanqie.reset_user(token)
         self._log(status, (time.time() - t0) * 1000)
 
     def do_POST(self):
         t0 = time.time()
+        token = self._begin_request()
         try:
             status = self._route_post()
         except NotLoggedIn:
@@ -300,10 +341,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             status = 500
+        finally:
+            if token is not None:
+                fanqie.reset_user(token)
         self._log(status, (time.time() - t0) * 1000)
 
     def do_DELETE(self):
         t0 = time.time()
+        token = self._begin_request()
         try:
             status = self._route_delete()
         except NotLoggedIn:
@@ -320,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
             status = 500
+        finally:
+            if token is not None:
+                fanqie.reset_user(token)
         self._log(status, (time.time() - t0) * 1000)
 
     def _route_get(self):
@@ -482,6 +530,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "data": fanqie.merged_shelf()})
             return 200
 
+        # 阅读设置（跟账号走）：服务端 settings.json，新浏览器登录后从这里拉。
+        if path == "/api/settings":
+            self._send_json({"ok": True, "data": fanqie.load_settings()})
+            return 200
+
         # 单本书官方进度（轻量版，供阅读页弹“进度不一致”提示用）：
         # 只拉一次官方进度（约 0.6s），不拉书架列表和 multidetail，比整个
         # merged_shelf（约 2.8s）快得多。未登录/无记录时 item_id 为 ""。
@@ -511,6 +564,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/auth/logout":
             fanqie.clear_session()
+            self._send_json({"ok": True, "data": True})
+            return 200
+
+        # 阅读设置（跟账号走）：本地改设置后推到服务端 settings.json。
+        if path == "/api/settings":
+            body = self._read_body()
+            if not isinstance(body, dict):
+                self._send_json({"ok": False, "error": "设置必须是对象"}, 400)
+                return 400
+            fanqie.save_settings(body)
             self._send_json({"ok": True, "data": True})
             return 200
 

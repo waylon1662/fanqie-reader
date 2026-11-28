@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""番茄小说个人阅读站 v1 — 后端接口层。
+"""番茄小说个人阅读站 v1 — 后端接口层（仅个人使用，不对外公开）。
 
 数据流（全部已验证，见 ~/workspace/fanqie-reader/ 下的 *_CHECK.md）：
   搜索/详情/目录/书评/评分：官网 + App 网关 SSDK，无需登录、无需签名。
@@ -11,6 +11,7 @@
 安全：设备身份、v1_key 只存 BASE_DIR 下的 600 权限文件；绝不写进日志、
       不随响应返回、不出现在代码注释里。不要高频轮询、不要批量拉全书。
 """
+import contextvars
 import json
 import os
 import random
@@ -25,6 +26,67 @@ BASE_DIR = os.environ.get(
 DEVICE_FILE = os.path.join(BASE_DIR, "device.json")
 V1KEY_FILE = os.path.join(BASE_DIR, "v1key.json")
 SHELF_FILE = os.path.join(BASE_DIR, "shelf.json")
+
+# ---------------------------------------------------------------- 多用户（公开托管）
+# FQ_MULTI_USER=1 时，按浏览器 cookie（fq_uid）区分用户，每人的会话/设备/
+# v1_key/书架/打开记录存在 BASE_DIR/users/<uid>/ 下，互不干扰。
+# 未开启时（默认，私人站）沿用 BASE_DIR 下的单用户文件，行为完全不变。
+MULTI_USER = os.environ.get("FQ_MULTI_USER", "") in ("1", "true", "yes", "on")
+_current_uid = contextvars.ContextVar("fq_uid", default=None)
+
+
+def set_user(uid):
+    """供 app.py 在每次请求开始时调用；返回 token，请求结束时用 reset_user 还原。"""
+    return _current_uid.set(uid)
+
+
+def reset_user(token):
+    _current_uid.reset(token)
+
+
+def _data_dir():
+    uid = _current_uid.get()
+    if MULTI_USER and uid:
+        d = os.path.join(BASE_DIR, "users", uid)
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError:
+            pass
+        return d
+    return BASE_DIR
+
+
+def _device_file():
+    return os.path.join(_data_dir(), "device.json")
+
+
+def _v1key_file():
+    return os.path.join(_data_dir(), "v1key.json")
+
+
+def _shelf_file():
+    return os.path.join(_data_dir(), "shelf.json")
+
+
+def _opened_file():
+    return os.path.join(_data_dir(), "opened.json")
+
+
+def _settings_file():
+    # 阅读设置（字体/背景等）跟账号走：服务端存一份 settings.json，跟 shelf.json
+    # 同目录（单用户站就是共用的那份，新浏览器登录后从这里拉；多用户站是每人的那份）。
+    return os.path.join(_data_dir(), "settings.json")
+
+
+def _baseline_file():
+    # 书架“加入时总章节数”基线：{book_id: serial_count}，用于判断“加入书架后
+    # 有没有出新章节”。首次见到一本书时记下当时的总章节数，之后总章节数变大
+    # 就是更新。与 shelf.json 分开存，避免动书架条目结构。
+    return os.path.join(_data_dir(), "shelf_baseline.json")
+
+
+def _session_file():
+    return os.path.join(_data_dir(), "session.json")
 
 # fq_sign_reference 在 import 时读 FQ_DEVICE_FILE 环境变量，必须先设好。
 os.environ["FQ_DEVICE_FILE"] = DEVICE_FILE
@@ -90,7 +152,7 @@ FQ.signed_call = _throttled_signed_call
 
 # ---------------------------------------------------------------- 设备 / v1_key
 _device_lock = threading.Lock()
-_device = [None]
+_devices = {}  # 按数据目录缓存（单用户=BASE_DIR，多用户=users/<uid>）
 
 
 def _chmod600(path):
@@ -101,17 +163,19 @@ def _chmod600(path):
 
 
 def load_device():
-    """首次调用时按公开流程注册一台全新的虚拟设备并持久化（600 权限）。"""
+    """首次调用时按公开流程注册一台全新的虚拟设备并持久化（600 权限）。
+    多用户模式下每个用户各有一台自己的虚拟设备（users/<uid>/device.json）。"""
     with _device_lock:
-        if _device[0] is None:
-            _device[0] = FQ.load_device()
-            _chmod600(DEVICE_FILE)
-        return _device[0]
+        key = _data_dir()
+        if key not in _devices:
+            _devices[key] = FQ.load_device(device_file=_device_file())
+            _chmod600(_device_file())
+        return _devices[key]
 
 
 def _read_v1key_cache():
     try:
-        with open(V1KEY_FILE) as f:
+        with open(_v1key_file()) as f:
             d = json.load(f)
         if d.get("key") and time.time() - d.get("saved_at", 0) < V1KEY_SOFT_TTL:
             return d["key"]
@@ -122,11 +186,11 @@ def _read_v1key_cache():
 
 def _write_v1key_cache(key):
     try:
-        tmp = V1KEY_FILE + ".tmp"
+        tmp = _v1key_file() + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"key": key, "saved_at": time.time()}, f)
-        os.replace(tmp, V1KEY_FILE)
-        _chmod600(V1KEY_FILE)
+        os.replace(tmp, _v1key_file())
+        _chmod600(_v1key_file())
     except OSError:
         pass
 
@@ -383,7 +447,7 @@ def _signed_json(method, path, device, body=None, extra_query=None):
 
 
 def _signed_json_auth(method, path, device, body=None, extra_query=None):
-    """_signed_json 的登录版（写操作用，如发段评回复）：附带登录会话 cookie。
+    """_signed_json 的登录版（写操作用，如发段评回复）：附带会话 cookie。
     未登录时抛 NotLoggedIn；接口报错时 UpstreamError 消息里带官方 code（[code] msg），
     供调用方按 code 翻译成中文提示。"""
     cookies = _session_cookies()  # 未登录抛 NotLoggedIn
@@ -491,7 +555,7 @@ def _norm_comment(cm):
 def _comment_list_raw(book_id, item_id, para, cursor="", sort=1, count=20):
     """comment/list 原始一页（sort 直接透传给番茄接口）。
     compliance_status 必须是 "1"：用 "0" 时刚发的新评论（待审）会被过滤掉，
-    列表里看不到（2026-11-28 实测：单字评论 "1" 在 cs=0 时 total=2 不见，
+    列表里看不到（2026-11-28 实测：账号的 "1" 在 cs=0 时 total=2 不见，
     cs=1 时 total=3 出现；App 也是这么显示的）。读接口三处（idea/list、
     comment/list、reply/list）都用 "1"；写接口（add/reply）保持 "0" 不动。"""
     device = load_device()
@@ -727,11 +791,12 @@ def comment_add(book_id, item_id, para, para_content, text):
 
 # ---------------------------------------------------------------- 本地书架
 _shelf_lock = threading.Lock()
+_settings_lock = threading.Lock()
 
 
 def load_shelf():
     try:
-        with open(SHELF_FILE) as f:
+        with open(_shelf_file()) as f:
             d = json.load(f)
         if isinstance(d, list):
             return d
@@ -742,11 +807,102 @@ def load_shelf():
 
 def save_shelf(items):
     with _shelf_lock:
-        tmp = SHELF_FILE + ".tmp"
+        tmp = _shelf_file() + ".tmp"
         with open(tmp, "w") as f:
             json.dump(items, f, ensure_ascii=False)
-        os.replace(tmp, SHELF_FILE)
-        _chmod600(SHELF_FILE)
+        os.replace(tmp, _shelf_file())
+        _chmod600(_shelf_file())
+
+
+def load_baseline():
+    try:
+        with open(_baseline_file()) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            out = {}
+            for k, v in d.items():
+                try:
+                    out[str(k)] = int(v)
+                except (TypeError, ValueError):
+                    continue
+            return out
+    except Exception:
+        pass
+    return {}
+
+
+def save_baseline(d):
+    with _shelf_lock:
+        tmp = _baseline_file() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, _baseline_file())
+        _chmod600(_baseline_file())
+
+
+# 阅读设置跟账号走（2026-11-28 新浏览器登录也要同步旧浏览器的字体/背景）：
+# 服务端 settings.json 是主份；前端启动时拉，改设置时推，按 updated_at 比新旧。
+def load_settings():
+    try:
+        with open(_settings_file()) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            return d
+    except Exception:
+        pass
+    return {}
+
+
+def clean_settings(d):
+    # 只留已知字段并做轻量校验；非法值丢掉不整单拒绝，免得一次坏数据堵死同步。
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    if isinstance(d.get("font"), str) and d["font"]:
+        out["font"] = d["font"]
+    try:
+        sz = float(d.get("size"))
+        if 14 <= sz <= 32:
+            out["size"] = int(sz) if sz == int(sz) else sz
+    except (TypeError, ValueError):
+        pass
+    try:
+        lh = float(d.get("lineHeight"))
+        if 1.4 <= lh <= 2.6:
+            out["lineHeight"] = lh
+    except (TypeError, ValueError):
+        pass
+    w = d.get("width")
+    if w == "auto" or (isinstance(w, (int, float)) and 560 <= w <= 1280):
+        out["width"] = w
+    if isinstance(d.get("theme"), str) and d["theme"]:
+        out["theme"] = d["theme"]
+    if isinstance(d.get("comments"), bool):
+        out["comments"] = d["comments"]
+    if isinstance(d.get("pageMode"), str) and d["pageMode"]:
+        out["pageMode"] = d["pageMode"]
+    try:
+        out["v"] = int(d.get("v"))
+    except (TypeError, ValueError):
+        pass
+    try:
+        ts = int(d.get("updated_at"))
+        if ts > 0:
+            out["updated_at"] = ts
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def save_settings(d):
+    d = clean_settings(d)
+    with _settings_lock:
+        tmp = _settings_file() + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, _settings_file())
+        _chmod600(_settings_file())
+    return d
 
 
 def shelf_add(book):
@@ -804,12 +960,9 @@ def shelf_progress(book_id, item_id, item_title=""):
 
 # 点开记录：book_id -> 最后一次点开时间（秒）。单独存一个文件，不放书架文件里，
 # 因为账号书架的书可能不在本地书架里（9/10 本都是），而点开也要能记、能排序。
-OPENED_FILE = os.path.join(BASE_DIR, "opened.json")
-
-
 def _load_opened():
     try:
-        with open(OPENED_FILE) as f:
+        with open(_opened_file()) as f:
             d = json.load(f)
         if isinstance(d, dict):
             return d
@@ -820,10 +973,10 @@ def _load_opened():
 
 def _save_opened(d):
     try:
-        tmp = OPENED_FILE + ".tmp"
+        tmp = _opened_file() + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f)
-        os.replace(tmp, OPENED_FILE)
+        os.replace(tmp, _opened_file())
     except Exception:
         pass
 
@@ -842,9 +995,8 @@ class NotLoggedIn(RuntimeError):
     """未登录账号（sessionid 缺失或过期）。"""
 
 
-SESSION_FILE = os.path.join(BASE_DIR, "session.json")
 _session_lock = threading.Lock()
-_session = [None]  # 内存缓存：None=未加载；{}=无会话；{sessionid, name, ...}=已登录
+_sessions = {}  # 按数据目录缓存：缺失=未加载；{}=无会话；{sessionid, name, ...}=已登录
 
 _PASSPORT_QS = ("next=https://fanqienovel.com/&aid=2503&app_name=novelapp"
                 "&version_code=57700&device_platform=web&channel=novel"
@@ -859,14 +1011,17 @@ def load_session():
     写出 session.json 后，下一次调用必须重新读文件，否则长驻进程永远拿不到登录态
     （2026-11-28 段评回复 401 的根因）。"""
     with _session_lock:
-        if _session[0] is None or _session[0] == {}:
+        key = _data_dir()
+        cur = _sessions.get(key)
+        if cur is None or cur == {}:
             try:
-                with open(SESSION_FILE) as f:
+                with open(_session_file()) as f:
                     d = json.load(f)
-                _session[0] = d if isinstance(d, dict) and d.get("sessionid") else {}
+                cur = d if isinstance(d, dict) and d.get("sessionid") else {}
             except Exception:
-                _session[0] = {}
-        return _session[0]
+                cur = {}
+            _sessions[key] = cur
+        return cur
 
 
 def save_session(sessionid, name="", cookies=None):
@@ -878,20 +1033,20 @@ def save_session(sessionid, name="", cookies=None):
             # 只存文件（600），不进日志/响应
             d["cookies"] = {k: v for k, v in cookies.items()
                             if isinstance(k, str) and isinstance(v, str)}
-        tmp = SESSION_FILE + ".tmp"
+        tmp = _session_file() + ".tmp"
         with open(tmp, "w") as f:
             json.dump(d, f)
-        os.replace(tmp, SESSION_FILE)
-        _chmod600(SESSION_FILE)
-        _session[0] = d
+        os.replace(tmp, _session_file())
+        _chmod600(_session_file())
+        _sessions[_data_dir()] = d
         return d
 
 
 def clear_session():
     with _session_lock:
-        _session[0] = {}
+        _sessions[_data_dir()] = {}
         try:
-            os.remove(SESSION_FILE)
+            os.remove(_session_file())
         except OSError:
             pass
 
@@ -1424,11 +1579,17 @@ def merged_shelf():
     items 每项沿用本地字段 + source（account/local/both）+ group_name。
     未登录时只返回本地书架；远程拉取失败（非登录原因）时同样降级并附 remote_error。
     每项还带 order（当前章节号）、serial_count（总章节数）、has_read（点进去
-    读过）、has_update（读过且不在最新章节）、unread_count（未读章节数）、
-    last_opened_at（最后一次点开时间，见 opened.json）；items 按“有更新 >
+    读过）、has_update（加入书架后出了新章节）、update_count（加入后新增的
+    章节数）、last_opened_at（最后一次点开时间，见 opened.json）；items 按“有更新 >
     读过 > 最近打开/阅读 > 最近加入”排好序（实时：点开一本就立刻排到同组最前）。"""
     local = load_shelf()
     local_by_id = {str(it.get("book_id")): it for it in local}
+    # 更新基线：首次见到一本书时记下当时的总章节数，之后总章节数变大就是
+    # “加入书架后出了新章节”。老书没有历史记录，首次按当前数建基线（不亮
+    # 更新），之后的更新才会亮——这是迁移时唯一能做的（2026-11-28 纠正：
+    # 更新标识应是加入后更新，不是未读章节）。
+    baseline_map = load_baseline()
+    baseline_dirty = False
 
     def _shelf_sort_key(it):
         # 有更新的在前，其次点进去读过的，再按最近一次打开/阅读、加入时间。
@@ -1446,7 +1607,7 @@ def merged_shelf():
         items = [dict(it, source="local", group_name="",
                       order=0, serial_count=0,
                       has_read=bool(it.get("last_item_id")),
-                      has_update=False, unread_count=0,
+                      has_update=False, update_count=0,
                       last_opened_at=opened.get(str(it.get("book_id")), 0) or 0)
                  for it in local]
         items.sort(key=_shelf_sort_key)
@@ -1551,22 +1712,24 @@ def merged_shelf():
                            (loc.get("last_read_at") if loc else 0) or 0)
         added_at = (loc.get("added_at") if loc and loc.get("added_at")
                     else _to_sec(rb.get("add_shelf_time")))
-        # 有更新 = 读过，且当前章节不是最新章节（拿章节 id 比，不用章号）。
+        # 有更新 = 加入书架后出了新章节：当前总章节数 > 加入时（首次见到时）
+        # 记下的总章节数。跟读没读过无关——书更新是书的事，没读完的章节
+        # 不算更新。之前是“读过且不在最新章节”，那其实是未读章节数，刚加
+        # 进来的书还没读也会亮更新，意思不对（2026-11-28 纠正）。
         order = int(det.get("order") or 0)
         serial_count = int(det.get("serial_count") or 0)
-        last_chapter_id = str(det.get("last_chapter_item_id") or "")
         # 注意：det.item_id 在没进度时会默认回第一章，不能拿它当“读过”的证据；
         # “读过”只认远程进度或本地进度的 last_item_id。
         has_read = bool(prog.get("item_id")
                         or (loc and loc.get("last_item_id")))
-        has_update = bool(has_read and last_chapter_id
-                          and last_item_id != last_chapter_id)
-        # 未读章节数：只有详情是按用户当前章节拉的（det.item_id == last_item_id），
-        # order 才是用户所在章号，serial_count - order 才准；否则不显示数字。
-        unread_count = 0
-        if has_update and order > 0 and serial_count > order \
-                and str(det.get("item_id") or "") == last_item_id:
-            unread_count = serial_count - order
+        baseline = baseline_map.get(bid)
+        if serial_count > 0 and baseline is None:
+            baseline_map[bid] = serial_count
+            baseline_dirty = True
+            baseline = serial_count
+        has_update = bool(serial_count > 0 and baseline is not None
+                          and serial_count > baseline)
+        update_count = (serial_count - baseline) if has_update else 0
         items.append({
             "book_id": bid,
             "title": det.get("book_name") or (loc.get("title") if loc else "") or "",
@@ -1584,7 +1747,7 @@ def merged_shelf():
             "serial_count": serial_count,
             "has_read": has_read,
             "has_update": has_update,
-            "unread_count": unread_count,
+            "update_count": update_count,
         })
         seen.add(bid)
     for it in local:
@@ -1593,8 +1756,10 @@ def merged_shelf():
             items.append(dict(it, source="local", group_name="",
                               order=0, serial_count=0,
                               has_read=bool(it.get("last_item_id")),
-                              has_update=False, unread_count=0,
+                              has_update=False, update_count=0,
                               last_opened_at=opened.get(bid, 0) or 0))
+    if baseline_dirty:
+        save_baseline(baseline_map)
     items.sort(key=_shelf_sort_key)
     return {"logged_in": True, "name": name, "items": items}
 

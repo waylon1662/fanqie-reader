@@ -28,8 +28,9 @@ DEVICE_FILE = os.environ.get("FQ_DEVICE_FILE",
                              os.path.join(os.path.dirname(os.path.abspath(__file__)), "fq_device.json"))
 
 
-def register_device():
-    """按 fanqie.koplugin 的 device.lua 流程注册设备（无需签名），返回设备画像。"""
+def register_device(device_file=None):
+    """按 fanqie.koplugin 的 device.lua 流程注册设备（无需签名），返回设备画像。
+    device_file 为空时用模块默认 DEVICE_FILE；多用户模式下传每人的设备文件。"""
     import uuid
     now = int(time.time() * 1000) + secrets.randbelow(1000)
     cdid, openudid, clientudid = str(uuid.uuid4()), secrets.token_hex(8), str(uuid.uuid4())
@@ -68,16 +69,17 @@ def register_device():
     prof["install_id"] = str(d.get("install_id_str") or d.get("install_id"))
     if not prof["device_id"] or not prof["install_id"]:
         raise RuntimeError("device_register 未返回 device_id")
-    with open(DEVICE_FILE, "w") as f:
+    with open(device_file or DEVICE_FILE, "w") as f:
         json.dump(prof, f)
     return prof
 
 
-def load_device():
-    if os.path.exists(DEVICE_FILE):
-        with open(DEVICE_FILE) as f:
+def load_device(device_file=None):
+    path = device_file or DEVICE_FILE
+    if os.path.exists(path):
+        with open(path) as f:
             return json.load(f)
-    return register_device()
+    return register_device(device_file=path)
 
 
 

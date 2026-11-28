@@ -5,16 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>番茄小说 · 个人阅读站</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=40">
 </head>
 <body data-theme="white">
 <header class="topbar">
   <div class="topbar-inner">
     <span class="brand"><img class="brand-icon" src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></span>
     <span class="spacer"></span>
-    <span id="authArea" class="auth-area" hidden>
-      <span id="authName" class="auth-name"></span>
-      <button class="btn" id="logoutBtn">退出</button>
+    <span id="authArea" class="auth-area">
+      <span id="authName" class="auth-name" hidden></span>
+      <button class="btn" id="logoutBtn" hidden>退出</button>
+      <button class="btn primary" id="loginBtn" hidden>登录</button>
     </span>
   </div>
 </header>
@@ -46,6 +47,7 @@
   </div>
   <div class="login-wall-top">
     <span class="login-wall-brand"><img src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></span>
+    <button id="wallClose" class="login-wall-close" title="关闭">✕</button>
   </div>
   <div class="login-wall-body">
     <div class="login-slogan">
@@ -54,7 +56,7 @@
     </div>
     <div class="login-card">
       <h2>扫码登录</h2>
-      <p class="login-note">请先扫码登录番茄小说账号，登录后才能使用本站。</p>
+      <p class="login-note">扫码登录番茄小说账号，登录后可同步账号书架与阅读进度；不登录也可以先逛逛。</p>
       <div class="login-qr">
         <img id="qrImg" src="" alt="登录二维码" hidden>
         <div id="qrLoading" class="loading">二维码加载中…</div>
@@ -119,6 +121,8 @@ async function doSearch(offset) {
 const wallEl = document.getElementById("loginWall");
 const authAreaEl = document.getElementById("authArea");
 const authNameEl = document.getElementById("authName");
+const loginBtnEl = document.getElementById("loginBtn");
+const logoutBtnEl = document.getElementById("logoutBtn");
 const qrImgEl = document.getElementById("qrImg");
 const qrLoadingEl = document.getElementById("qrLoading");
 const qrStatusEl = document.getElementById("qrStatus");
@@ -127,7 +131,6 @@ let qrToken = "", qrTimer = null, qrDeadline = 0;
 
 function showLoginWall() {
   stopQrPoll();
-  authAreaEl.hidden = true;
   wallEl.hidden = false;
 }
 function hideLoginWall() {
@@ -141,27 +144,29 @@ function setQrStatus(text, showRefresh) {
   qrStatusEl.textContent = text;
   qrRefreshEl.hidden = !showRefresh;
 }
+/* 顶栏登录态：已登录显示名字+退出；未登录显示登录按钮。不登录也能逛站。 */
+function setAuthUI(loggedIn, name) {
+  authNameEl.hidden = !loggedIn;
+  logoutBtnEl.hidden = !loggedIn;
+  loginBtnEl.hidden = loggedIn;
+  if (loggedIn) authNameEl.textContent = "已登录：" + (name || "账号书架");
+}
 
 async function checkAuth() {
   try {
     const d = await api("/api/auth/status");
     if (d.logged_in) {
-      authNameEl.textContent = "已登录：" + (d.name || "账号书架");
-      authAreaEl.hidden = false;
+      setAuthUI(true, d.name);
       hideLoginWall();
-      loadShelf();
     } else {
-      showLoginWall();
-      startQrFlow();
+      setAuthUI(false);
+      // 不登录也能直接进主页：只显示登录按钮，不弹登录墙
     }
   } catch (e) {
-    // 登录态查不到（网络异常等）：先出登录墙，状态里说明，点重新获取重试
-    showLoginWall();
-    qrImgEl.hidden = true;
-    qrLoadingEl.hidden = false;
-    qrLoadingEl.textContent = "网络异常，无法检查登录状态";
-    setQrStatus("请刷新页面或点重新获取重试", true);
+    // 登录态查不到（网络异常等）：照样进主页，只显示登录按钮
+    setAuthUI(false);
   }
+  loadShelf();
 }
 
 async function startQrFlow() {
@@ -218,11 +223,16 @@ async function pollQrStatus() {
   }
 }
 
-qrRefreshEl.onclick = () => { checkAuth(); };
-document.getElementById("logoutBtn").onclick = async () => {
+/* 点顶栏“登录”才出扫码墙；墙右上角 ✕ 可关掉，不登录也能继续逛 */
+loginBtnEl.onclick = () => { showLoginWall(); startQrFlow(); };
+document.getElementById("wallClose").onclick = () => { hideLoginWall(); };
+qrRefreshEl.onclick = () => { startQrFlow(); };
+logoutBtnEl.onclick = async () => {
   try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
-  showLoginWall();
-  startQrFlow();
+  setAuthUI(false);
+  hideLoginWall();
+  try { localStorage.removeItem(shelfCacheKey); } catch (_) {}
+  loadShelf();
 };
 
 /* ---------- 书架（本地 + 账号合并） ---------- */
@@ -244,7 +254,7 @@ function renderShelf(data) {
         const badge = '<span class="shelf-badge">' + badgeText + "</span>";
         const cornerBadge = '<span class="shelf-badge badge-corner">' + badgeText + "</span>";
         const updateBadge = it.has_update
-          ? '<span class="update-badge">更新' + (it.unread_count ? ' ' + it.unread_count + '章' : '') + "</span>"
+          ? '<span class="update-badge">更新' + (it.update_count ? ' ' + it.update_count + '章' : '') + "</span>"
           : "";
         const hasProg = !!it.last_item_id;
         const chip = hasProg
@@ -272,7 +282,7 @@ async function loadShelf() {
   } catch (_) { /* 缓存坏了就当没有 */ }
   try {
     const data = await api("/api/shelf");
-    if (!data.logged_in) { showLoginWall(); startQrFlow(); return; }
+    // 未登录也直接显示书架（本地书架 / 空书架），不弹登录墙
     renderShelf(data);
     try { localStorage.setItem(shelfCacheKey, JSON.stringify(data)); } catch (_) {}
   } catch (e) { showError(shelfEl, e); }
@@ -328,6 +338,11 @@ try {
   if (cached && Array.isArray(cached.items) && cached.items.length) renderShelf(cached);
 } catch (_) { /* 缓存坏了就当没有 */ }
 checkAuth();
+// 从详情页/阅读页点“登录”过来的（?login=1）：直接弹出扫码墙
+if (new URLSearchParams(location.search).get("login") === "1") {
+  showLoginWall();
+  startQrFlow();
+}
 </script>
 </body>
 </html>

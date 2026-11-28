@@ -9,6 +9,7 @@ opened.json
 diag.log
 avatar-cache/
 cover-cache/
+users/
 
 # Python
 __pycache__/

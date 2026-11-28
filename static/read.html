@@ -5,15 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>阅读 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=27">
+<link rel="stylesheet" href="/style.css?v=40">
 <script>
-// 未登录时跳回首页扫码墙（只有登录才能用）
-fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
-  if (!d.data || !d.data.logged_in) location.replace("/");
-  window.__accountName = (d.data && d.data.name) ? "已登录：" + d.data.name : "";
-  var acc = document.getElementById("topbarAccount");
-  if (acc) acc.textContent = window.__accountName;
-}).catch(function () {});
+// 不登录也能阅读；顶栏只显示登录态（登录按钮 / 已登录名字），不强制跳转
 </script>
 </head>
 <body data-theme="white" class="reader-page">
@@ -22,8 +16,8 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
     <a class="brand" href="/" title="回书架"><img class="brand-icon" src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></a>
     <span class="spacer"></span>
     <span class="topbar-account" id="topbarAccount" title="登录账号"></span>
+    <button class="btn primary" id="loginBtn" hidden>登录</button>
   </div>
-  <nav class="crumb" id="crumb" hidden></nav>
 </header>
 
 <!-- 阅读设置面板 -->
@@ -95,6 +89,8 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
 
 <div class="reader-layout" id="readerLayout">
   <div class="reader-col">
+    <!-- 面包屑：原来在首栏里，首栏多一行导致评论区顶部留白；移到正文列顶部，跟正文一起走 -->
+    <nav class="crumb" id="crumb" hidden></nav>
     <!-- 书籍信息卡（起点式）：封面 + 书名/作者/数据列/书友行/标签/版权，右下书签缎带 -->
     <section class="book-info-card" id="bookCard" hidden>
       <img class="bi-cover" id="biCover" alt="">
@@ -242,14 +238,21 @@ const itemId = qs("item_id");
 const readerEl = document.getElementById("reader");
 
 // 顶栏右上角显示登录账号（名字由 <head> 里的 /api/auth/status 回填；
-// 若那次请求还没回来，这里的 .then 会在它完成时补上）
+// 顶栏登录态（不强制登录）：已登录显示名字，未登录显示登录按钮（点去首页扫码）
 (function () {
   var acc = document.getElementById("topbarAccount");
+  var loginBtn = document.getElementById("loginBtn");
+  if (loginBtn) loginBtn.onclick = function () { location.href = "/?login=1"; };
   if (!acc) return;
   if (window.__accountName) { acc.textContent = window.__accountName; return; }
   fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
-    if (d.data && d.data.name) acc.textContent = "已登录：" + d.data.name;
-  }).catch(function () {});
+    if (d.data && d.data.logged_in) {
+      acc.textContent = "已登录：" + (d.data.name || "账号书架");
+      if (loginBtn) loginBtn.hidden = true;
+    } else if (loginBtn) {
+      loginBtn.hidden = false;
+    }
+  }).catch(function () { if (loginBtn) loginBtn.hidden = false; });
 })();
 
 /* ---------------- 章节状态（放前面：applySettings 在章节加载前就会跑） ---------------- */
@@ -339,12 +342,56 @@ function autoWidth() {
 function effectiveWidth() {
   return settings.width === "auto" ? autoWidth() : settings.width;
 }
-function saveSettings() {
+function saveSettingsLocal() {
   try {
     localStorage.setItem(settingsKey(), JSON.stringify(settings));
     localStorage.setItem("fq-settings:default", JSON.stringify(settings));
   } catch (e) {}
 }
+/* 设置跟账号走（2026-11-28 新浏览器登录也要同步旧浏览器的字体/背景）：
+   服务端 settings.json 是主份；改设置时推上去（防抖 800ms），启动时从服务端拉，
+   按 updated_at 比新旧，后写的赢；本地没存过设置的新浏览器直接用服务端的。 */
+let _pushSettingsTimer = null;
+function pushSettingsToServer() {
+  clearTimeout(_pushSettingsTimer);
+  _pushSettingsTimer = setTimeout(() => {
+    api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) }).catch(() => {});
+  }, 800);
+}
+function saveSettings() {
+  settings.updated_at = Date.now();
+  saveSettingsLocal();
+  pushSettingsToServer();
+}
+async function pullSettingsFromServer() {
+  try {
+    const srv = await api("/api/settings");
+    let hasLocal = false;
+    try { hasLocal = !!(localStorage.getItem("fq-settings:default") || localStorage.getItem(settingsKey())); } catch (e) {}
+    if (!srv || typeof srv !== "object" || Object.keys(srv).length === 0) {
+      // 服务端没存过：本地有设置就推上去，给别的浏览器拉；补个时间戳方便以后比新旧
+      if (hasLocal) {
+        settings.updated_at = Date.now();
+        saveSettingsLocal();
+        pushSettingsToServer();
+      }
+      return;
+    }
+    const s = normalizeSettings(srv);
+    if (!s) return;
+    const localTs = settings.updated_at || 0;
+    const srvTs = s.updated_at || 0;
+    if (!hasLocal || srvTs > localTs) {
+      settings = Object.assign({}, DEFAULT_SETTINGS, s);
+      saveSettingsLocal();
+      applySettings();
+    } else if (localTs > srvTs) {
+      pushSettingsToServer();
+    }
+    // 时间戳相等或都没有：不动，本地优先
+  } catch (e) {}
+}
+pullSettingsFromServer();
 function applySettings() {
   document.body.dataset.theme = settings.theme;
   readerEl.style.setProperty("--reader-font", FONTS[settings.font].css);
@@ -687,7 +734,7 @@ function fmtCount(n) {
   if (/^\d+$/.test(s)) return Number(s).toLocaleString("en-US");
   return s;
 }
-/* 官方 creationStatus 是数字码：0 连载中，1 已完结（连载书，status 是 '0'）。
+/* 官方 creationStatus 是数字码：0 连载中，1 已完结（连载中的书 status 是 '0'）。
    已经是文字就直接用；空就返回 ""，调用方会省略这一列。 */
 function statusText(s) {
   if (s === "0" || s === 0) return "连载中";
