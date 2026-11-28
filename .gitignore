@@ -1,0 +1,19 @@
+# 运行时生成的文件：登录态、设备身份、本地书架、章节密钥、诊断日志。
+# 绝不要提交这些文件——它们属于运行这份代码的那台机器和那个账号。
+session.json
+device.json
+fq_device.json
+v1key.json
+shelf.json
+diag.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# 编辑器 / 系统
+.DS_Store
+*.swp
+*.swo
+.vscode/

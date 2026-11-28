@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>番茄小说 · 个人阅读站</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css?v=21">
+</head>
+<body data-theme="white">
+<header class="topbar">
+  <div class="topbar-inner">
+    <span class="brand"><img class="brand-icon" src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></span>
+    <span class="spacer"></span>
+    <span id="authArea" class="auth-area" hidden>
+      <span id="authName" class="auth-name"></span>
+      <button class="btn" id="logoutBtn">退出</button>
+    </span>
+  </div>
+</header>
+<main class="wrap">
+  <div class="search-box">
+    <input id="q" type="search" placeholder="输入书名或关键词，例如：九星霸体诀" autocomplete="off">
+    <button id="searchBtn">搜索</button>
+  </div>
+  <p class="hint">搜索走番茄 App 网关；结果为模糊匹配，点书名进详情页。仅供个人阅读使用。</p>
+  <div id="results"></div>
+
+  <h2 class="section-title">我的书架
+    <span class="shelf-view-toggle" id="shelfViewToggle" role="group" aria-label="书架展示方式">
+      <button data-view="list" class="active" title="列表展示">☰ 列表</button><button data-view="grid" title="宫格展示">▦ 宫格</button>
+    </span>
+  </h2>
+  <div id="shelf"><div class="loading">加载中…</div></div>
+</main>
+
+<!-- 全屏登录墙：深色背景，左标语、右扫码卡片；未登录时挡住整个站。
+     默认 hidden（登录态由 JS 查完再决定显隐），避免已登录用户每次刷新都闪一下登录墙 -->
+<div id="loginWall" hidden>
+  <div class="login-bg" aria-hidden="true">
+    <div class="login-bg-layer on" style="background-image:url(/login-bg/bg1.webp)"></div>
+    <div class="login-bg-layer" style="background-image:url(/login-bg/bg2.webp)"></div>
+    <div class="login-bg-layer" style="background-image:url(/login-bg/bg3.webp)"></div>
+    <div class="login-bg-layer" style="background-image:url(/login-bg/bg4.webp)"></div>
+    <div class="login-bg-shade"></div>
+  </div>
+  <div class="login-wall-top">
+    <span class="login-wall-brand"><img src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></span>
+  </div>
+  <div class="login-wall-body">
+    <div class="login-slogan">
+      <div class="slogan-cn">让好故事<br>影响更多人</div>
+      <div class="slogan-en">Good Stories<br>Inspire More People</div>
+    </div>
+    <div class="login-card">
+      <h2>扫码登录</h2>
+      <p class="login-note">请先扫码登录番茄小说账号，登录后才能使用本站。</p>
+      <div class="login-qr">
+        <img id="qrImg" src="" alt="登录二维码" hidden>
+        <div id="qrLoading" class="loading">二维码加载中…</div>
+      </div>
+      <p class="login-hint">打开抖音 App 或番茄小说 App 扫码登录</p>
+      <p id="qrStatus" class="login-status">等待扫码…</p>
+      <button id="qrRefresh" class="btn primary" hidden>重新获取二维码</button>
+    </div>
+  </div>
+  <div class="login-wall-foot">仅供个人阅读使用</div>
+</div>
+
+<script src="/app.js?v=4"></script>
+<script>
+const qEl = document.getElementById("q");
+const resEl = document.getElementById("results");
+const shelfEl = document.getElementById("shelf");
+let searchOffset = 0, searchHasMore = false, searchQ = "";
+
+function bookCard(b) {
+  return '<div class="book-card" onclick="location.href=\'/book.html?book_id=' + esc(b.book_id) + '\'">' +
+    (b.cover ? '<img src="' + esc(b.cover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") +
+    '<div class="info"><div class="title">' + esc(b.title) + "</div>" +
+    '<div class="meta">' + esc(b.author || "") + (b.score ? " · ★" + esc(b.score) : "") + (b.category ? " · " + esc(b.category) : "") + "</div>" +
+    '<div class="abs">' + esc(b.abstract || "") + "</div></div></div>";
+}
+
+async function doSearch(offset) {
+  const q = qEl.value.trim();
+  if (!q) return;
+  if (offset === 0) { searchQ = q; searchOffset = 0; resEl.innerHTML = '<div class="loading">搜索中…</div>'; }
+  try {
+    const d = await api("/api/search?q=" + encodeURIComponent(q) + "&offset=" + offset);
+    searchHasMore = d.has_more; searchOffset = d.next_offset;
+    if (offset === 0) resEl.innerHTML = "";
+    if (!d.books.length && offset === 0) { resEl.innerHTML = '<div class="empty">没有找到相关书籍，换个关键词试试。</div>'; return; }
+    resEl.insertAdjacentHTML("beforeend",
+      '<div class="book-grid">' + d.books.map(bookCard).join("") + "</div>");
+    const more = document.getElementById("searchMore");
+    if (more) more.remove();
+    if (searchHasMore) {
+      resEl.insertAdjacentHTML("beforeend",
+        '<button id="searchMore" class="more-btn">加载更多</button>');
+      document.getElementById("searchMore").onclick = () => doSearch(searchOffset);
+    }
+  } catch (e) { if (offset === 0) showError(resEl, e); }
+}
+
+/* ---------- 登录墙：进站即扫码，登录后才能用 ---------- */
+/* 背景轮播：照官方——多幅暗调图每 3 秒切换一幅，交叉淡入淡出；前景文字与卡片保持静止 */
+(function () {
+  var layers = document.querySelectorAll(".login-bg-layer");
+  if (!layers.length) return;
+  var i = 0;
+  setInterval(function () {
+    layers[i].classList.remove("on");
+    i = (i + 1) % layers.length;
+    layers[i].classList.add("on");
+  }, 3000);
+})();
+
+const wallEl = document.getElementById("loginWall");
+const authAreaEl = document.getElementById("authArea");
+const authNameEl = document.getElementById("authName");
+const qrImgEl = document.getElementById("qrImg");
+const qrLoadingEl = document.getElementById("qrLoading");
+const qrStatusEl = document.getElementById("qrStatus");
+const qrRefreshEl = document.getElementById("qrRefresh");
+let qrToken = "", qrTimer = null, qrDeadline = 0;
+
+function showLoginWall() {
+  stopQrPoll();
+  authAreaEl.hidden = true;
+  wallEl.hidden = false;
+}
+function hideLoginWall() {
+  stopQrPoll();
+  wallEl.hidden = true;
+}
+function stopQrPoll() {
+  if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+}
+function setQrStatus(text, showRefresh) {
+  qrStatusEl.textContent = text;
+  qrRefreshEl.hidden = !showRefresh;
+}
+
+async function checkAuth() {
+  try {
+    const d = await api("/api/auth/status");
+    if (d.logged_in) {
+      authNameEl.textContent = "已登录：" + (d.name || "账号书架");
+      authAreaEl.hidden = false;
+      hideLoginWall();
+      loadShelf();
+    } else {
+      showLoginWall();
+      startQrFlow();
+    }
+  } catch (e) {
+    // 登录态查不到（网络异常等）：先出登录墙，状态里说明，点重新获取重试
+    showLoginWall();
+    qrImgEl.hidden = true;
+    qrLoadingEl.hidden = false;
+    qrLoadingEl.textContent = "网络异常，无法检查登录状态";
+    setQrStatus("请刷新页面或点重新获取重试", true);
+  }
+}
+
+async function startQrFlow() {
+  stopQrPoll();
+  qrToken = "";
+  qrImgEl.hidden = true;
+  qrLoadingEl.hidden = false;
+  qrLoadingEl.textContent = "二维码加载中…";
+  setQrStatus("等待扫码…", false);
+  try {
+    const d = await api("/api/auth/qr/code");
+    qrToken = d.token;
+    qrImgEl.src = "data:image/png;base64," + d.qrcode;
+    qrImgEl.hidden = false;
+    qrLoadingEl.hidden = true;
+    setQrStatus("等待扫码…", false);
+    qrDeadline = Date.now() + 180000;
+    qrTimer = setInterval(pollQrStatus, 2000);
+  } catch (e) {
+    qrLoadingEl.textContent = "二维码获取失败";
+    setQrStatus(e && e.message ? e.message : "获取二维码失败，请重试", true);
+  }
+}
+
+async function pollQrStatus() {
+  if (!qrToken) return;
+  if (Date.now() > qrDeadline) {
+    stopQrPoll();
+    setQrStatus("二维码已过期", true);
+    return;
+  }
+  try {
+    const d = await api("/api/auth/qr/status?token=" + encodeURIComponent(qrToken));
+    if (d.status === "confirmed") {
+      stopQrPoll();
+      setQrStatus("登录成功", false);
+      setTimeout(checkAuth, 600);
+    } else if (d.status === "scanned") {
+      setQrStatus("已扫码，请在手机上点确认", false);
+    } else if (d.status === "expired") {
+      stopQrPoll();
+      setQrStatus("二维码已过期", true);
+    } else {
+      setQrStatus("等待扫码…", false);
+    }
+  } catch (e) {
+    // 后端报的登录失败（如确认后拿不到会话）要显示出来、停掉轮询，别等到过期才说；
+    // 纯网络异常（fetch 失败）才继续等到 180 秒截止。
+    var msg = (e && e.message) || "";
+    if (msg && !/failed to fetch|network|NetworkError|AbortError/i.test(msg)) {
+      stopQrPoll();
+      setQrStatus(msg, true);
+    }
+  }
+}
+
+qrRefreshEl.onclick = () => { checkAuth(); };
+document.getElementById("logoutBtn").onclick = async () => {
+  try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
+  showLoginWall();
+  startQrFlow();
+};
+
+/* ---------- 书架（本地 + 账号合并） ---------- */
+async function loadShelf() {
+  try {
+    const data = await api("/api/shelf");
+    if (!data.logged_in) { showLoginWall(); startQrFlow(); return; }
+    const items = data.items || [];
+    let html = "";
+    if (data.remote_error) {
+      html += '<div class="error">账号书架暂时拉取失败，仅显示本地书架（' + esc(data.remote_error) + "）</div>";
+    }
+    if (!items.length) {
+      html += '<div class="empty">书架还是空的。搜到喜欢的书，点进详情页加入书架。</div>';
+    } else {
+      html += items.map(it => {
+        const badgeText = it.source === "account" ? "账号"
+          : it.source === "both" ? "两边都有" : "本地";
+        const badge = '<span class="shelf-badge">' + badgeText + "</span>";
+        const cornerBadge = '<span class="shelf-badge badge-corner">' + badgeText + "</span>";
+        const hasProg = !!it.last_item_id;
+        const chip = hasProg
+          ? '<span class="chapter-chip"><i class="dot"></i>' + esc(it.last_item_title || "上次读到的章节") + "</span>"
+          : "";
+        const action = hasProg
+          ? '<a class="continue-btn" href="/read.html?book_id=' + esc(it.book_id) + "&item_id=" + esc(it.last_item_id) + '" onclick="return continueReading(event, \'' + esc(it.book_id) + '\', \'' + esc(it.last_item_id) + '\')">▶ 继续阅读</a>'
+          : '<a class="continue-btn secondary" href="/book.html?book_id=' + esc(it.book_id) + '">去看目录</a>';
+        return '<div class="shelf-item">' + cornerBadge +
+          '<div class="cover">' + (it.cover ? '<img src="' + esc(it.cover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") + "</div>" +
+          '<div class="info"><div class="title"><a href="/book.html?book_id=' + esc(it.book_id) + '">' + esc(it.title) + "</a>" + badge + "</div>" +
+          '<div class="sub">' + esc(it.author || "") + "</div>" +
+          '<div class="shelf-actions">' + chip + action + "</div></div>" +
+          '<button class="btn ghost remove-btn" onclick="removeShelf(\'' + esc(it.book_id) + '\')">移出</button></div>';
+      }).join("");
+    }
+    shelfEl.innerHTML = html;
+  } catch (e) { showError(shelfEl, e); }
+}
+
+async function removeShelf(bookId) {
+  if (!confirm("确定把这本书移出书架吗？")) return;
+  await fetch("/api/shelf/" + encodeURIComponent(bookId), { method: "DELETE" });
+  loadShelf();
+}
+
+/* 书架展示方式：列表 / 宫格，记在本地，下次打开还用上次的 */
+const shelfViewKey = "fq-shelf-view";
+function applyShelfView(view) {
+  const v = view === "grid" ? "grid" : "list";
+  shelfEl.classList.toggle("shelf-grid", v === "grid");
+  document.querySelectorAll("#shelfViewToggle button").forEach(b =>
+    b.classList.toggle("active", b.dataset.view === v));
+  try { localStorage.setItem(shelfViewKey, v); } catch (e) {}
+}
+(function initShelfView() {
+  let v = "list";
+  try { v = localStorage.getItem(shelfViewKey) || "list"; } catch (e) {}
+  applyShelfView(v);
+  document.getElementById("shelfViewToggle").addEventListener("click", e => {
+    const b = e.target.closest("button[data-view]");
+    if (b) applyShelfView(b.dataset.view);
+  });
+})();
+
+/* 点“继续阅读”时现拉一次官方进度（可能在手机 App 上读得更远了），拿到最新的
+   章节再进阅读器；拉取失败就按页面加载时的章节进，不阻塞。进阅读器后由阅读页
+   按时间戳恢复章内位置（官方段落 / 本地滚动比例取较新的）。 */
+async function continueReading(ev, bookId, fallbackItemId) {
+  ev.preventDefault();
+  let target = fallbackItemId;
+  try {
+    const data = await api("/api/shelf");
+    const mine = (data.items || []).find(it => String(it.book_id) === String(bookId));
+    if (mine && mine.last_item_id) target = mine.last_item_id;
+  } catch (e) { /* 拉取失败用旧值 */ }
+  location.href = "/read.html?book_id=" + encodeURIComponent(bookId) +
+    "&item_id=" + encodeURIComponent(target);
+  return false;
+}
+
+document.getElementById("searchBtn").onclick = () => doSearch(0);
+qEl.addEventListener("keydown", e => { if (e.key === "Enter") doSearch(0); });
+checkAuth();
+</script>
+</body>
+</html>

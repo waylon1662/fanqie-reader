@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>阅读 · 番茄小说</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css?v=21">
+<script>
+// 未登录时跳回首页扫码墙（只有登录才能用）
+fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
+  if (!d.data || !d.data.logged_in) location.replace("/");
+  window.__accountName = (d.data && d.data.name) ? "已登录：" + d.data.name : "";
+  var acc = document.getElementById("topbarAccount");
+  if (acc) acc.textContent = window.__accountName;
+}).catch(function () {});
+</script>
+</head>
+<body data-theme="white" class="reader-page">
+<header class="topbar">
+  <div class="topbar-inner reader-bar">
+    <a class="brand" href="/" title="回书架"><img class="brand-icon" src="/favicon.png" alt="">番茄小说 <small>个人阅读站</small></a>
+    <span class="spacer"></span>
+    <span class="topbar-account" id="topbarAccount" title="登录账号"></span>
+  </div>
+  <nav class="crumb" id="crumb" hidden></nav>
+</header>
+
+<!-- 阅读设置面板 -->
+<aside class="settings-panel" id="settingsPanel" hidden>
+  <h2>设置 <button id="settingsClose" title="关闭">✕</button></h2>
+  <div class="row">
+    <label>阅读主题</label>
+    <div class="ctl"><div class="theme-opts" id="themeOpts">
+      <button data-theme="gray" title="灰色"><span class="sw" style="background:#e8e8e8"></span>灰色</button>
+      <button data-theme="white" title="白底"><span class="sw" style="background:#fff"></span>白底</button>
+      <button data-theme="beige" title="米色护眼"><span class="sw" style="background:#f5eeda"></span>米色护眼</button>
+      <button data-theme="green" title="浅绿"><span class="sw" style="background:#e2f0dc"></span>浅绿</button>
+      <button data-theme="blue" title="浅蓝"><span class="sw" style="background:#dde9f5"></span>浅蓝</button>
+      <button data-theme="night" title="夜间"><span class="sw" style="background:#222"></span>夜间</button>
+    </div></div>
+  </div>
+  <div class="row">
+    <label>正文字体</label>
+    <div class="ctl"><div class="font-opts spread" id="fontOpts"></div><div class="font-menu" id="fontMoreMenu" hidden></div></div>
+  </div>
+  <div class="row">
+    <label>字体大小</label>
+    <div class="ctl"><div class="seg">
+      <button id="sizeMinus">A−</button>
+      <span id="sizeVal">18</span>
+      <button id="sizePlus">A＋</button>
+    </div></div>
+  </div>
+  <div class="row">
+    <label>行距</label>
+    <div class="ctl"><div class="seg">
+      <button id="lhMinus">−</button>
+      <span id="lhVal">1.9</span>
+      <button id="lhPlus">＋</button>
+    </div></div>
+  </div>
+  <div class="row">
+    <label>页面宽度</label>
+    <div class="ctl">
+      <div class="font-opts spread" id="widthOpts">
+        <button data-width="auto">自动</button>
+        <button data-width="640">640</button>
+        <button data-width="800">800</button>
+        <button data-width="900">900</button>
+        <button data-width="1000">1000</button>
+        <button data-width="1280">1280</button>
+      </div>
+      <p class="hint" id="widthHint" style="margin:6px 0 0"></p>
+    </div>
+  </div>
+  <div class="row">
+    <label>翻页模式</label>
+    <div class="ctl"><div class="font-opts" id="pageModeOpts">
+      <button data-mode="scroll">滚动翻页</button>
+      <button data-mode="chapter">章节翻页</button>
+    </div></div>
+  </div>
+  <div class="row">
+    <label>本章说</label>
+    <div class="ctl"><div class="toggle-row"><button class="switch on" id="commentsSwitch" title="显示本章说"></button><span class="toggle-desc">当前会正常显示所有本章说</span></div></div>
+  </div>
+  <div class="row">
+    <div class="ctl"><button class="btn" id="resetSettings" style="width:100%;justify-content:center">恢复默认设置</button></div>
+  </div>
+  <p class="hint" style="margin:0">设置保存在本浏览器里，下次打开这本书还用上次的设置。</p>
+</aside>
+<!-- 设置遮罩：点外面关面板（宽屏轻遮，窄屏半屏抽屉也用） -->
+<div class="drawer-mask" id="settingsMask" hidden></div>
+
+<div class="reader-layout" id="readerLayout">
+  <div class="reader-col">
+    <!-- 书籍信息卡（起点式）：封面 + 书名/作者/数据列/书友行/标签/版权，右下书签缎带 -->
+    <section class="book-info-card" id="bookCard" hidden>
+      <img class="bi-cover" id="biCover" alt="">
+      <div class="bi-main">
+        <h2 class="bi-title" id="biTitle"></h2>
+        <p class="bi-author" id="biAuthor"></p>
+        <div class="bi-cols" id="biCols"></div>
+        <p class="bi-journey" id="biJourney"></p>
+        <p class="bi-tags" id="biTags" hidden></p>
+        <p class="bi-copy">本作品由番茄小说进行电子制作与发行 @版权所有 侵权必究</p>
+      </div>
+      <button class="bi-bookmark" id="biBookmark" title="加入书签">🔖</button>
+    </section>
+    <div class="hot-banner" id="hotBanner" hidden><span class="hot-ico">🔥</span><span id="hotText"></span></div>
+    <main class="reader" id="reader">
+      <div id="chapterBox"><div class="loading">加载正文中…</div></div>
+    </main>
+
+    <nav class="reader-nav" id="bottomNav" hidden>
+      <div class="nav-bar">
+        <button id="prevBtn2">上一章</button>
+        <a id="tocBtn2" href="#">目录</a>
+        <button id="nextBtn2">下一章</button>
+      </div>
+      <button class="btn sync-mini" id="syncBtn2" title="立即把当前进度同步到官方，手机 App 上接着读">↻ 同步</button>
+    </nav>
+  </div>
+
+  <!-- 段评侧栏：起点式，固定在屏幕右侧整栏（宽屏）；窄屏是底部抽屉 -->
+  <aside class="comment-panel" id="commentDrawer" hidden>
+    <header><h2 id="commentTitle">段评</h2><button id="commentClose">✕</button></header>
+    <div class="drawer-body">
+      <div id="commentBody"><div class="loading">加载段评中…</div></div>
+    </div>
+    <div class="comment-input">
+      <input id="commentInput" type="text" placeholder="请输入评论" maxlength="500" autocomplete="off">
+      <button id="commentSend">发表评论</button>
+      <div class="comment-err" id="commentErr" hidden></div>
+    </div>
+  </aside>
+</div>
+
+<!-- 右侧控件组：悬浮工具栏（起点式，宽屏才显示；JS 贴着正文/段评区放） -->
+<div class="side-cluster" id="sideCluster">
+  <div class="side-toolbar">
+    <button class="tool-btn" id="toolCatalog" title="目录"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><rect x="3.5" y="4.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="10.5" width="3" height="3" rx="0.5"/><rect x="3.5" y="16.5" width="3" height="3" rx="0.5"/></svg></span><span class="t-txt">目录</span></button>
+    <button class="tool-btn" id="toolDetail" title="书详情"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z"/></svg></span><span class="t-txt">书详情</span></button>
+    <button class="tool-btn" id="toolShelf" title="加入书架"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 12h16"/><path d="M8 7.5V12"/><path d="M11.5 7.5V12"/><path d="M15 7.5V12"/><path d="M8 15.5V20"/><path d="M12 15.5V20"/><path d="M16 15.5V20"/></svg></span><span class="t-txt">加书架</span></button>
+    <button class="tool-btn" id="toolNight" title="夜间"><span class="t-ico"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 0 1 10.5 4 8.5 8.5 0 1 0 20 13.5z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19"/></svg></span><span class="t-txt">夜间</span></button>
+    <button class="tool-btn" id="toolSettings" title="设置"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="t-txt">设置</span></button>
+    <button class="tool-btn" id="toolSync" title="同步进度到官方，手机 App 上接着读"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span><span class="t-txt">同步</span></button>
+    <button class="tool-btn" id="toolHome" title="回书架"><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span><span class="t-txt">回书架</span></button>
+  </div>
+  <button class="side-top" id="toolTop" title="回到顶部" hidden><span class="t-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></span><span class="t-txt">顶部</span></button>
+</div>
+
+<!-- 窄屏呼出式工具栏（官方 App 式）：点正文中间呼出/收起 -->
+<div class="mobile-bar" id="mobileBar">
+  <div class="m-nav">
+    <button class="m-btn" id="mPrevBtn">上一章</button>
+    <input type="range" id="mSlider" min="0" max="100" step="1" value="0" aria-label="本章进度">
+    <button class="m-btn" id="mNextBtn">下一章</button>
+  </div>
+  <div class="m-tools">
+    <button class="m-tool" id="mShelf"><span class="m-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M4 3h3v15H4zM8.5 3h3v15h-3zM13 3h3v15h-3zM17.5 3H20v15h-2.5zM3 18h18v2.5H3z"/></svg></span><span>书架</span></button>
+    <button class="m-tool" id="mCatalog"><span class="m-ico">☰</span><span>目录</span></button>
+    <button class="m-tool" id="mNight"><span class="m-ico">☾</span><span>夜间</span></button>
+    <button class="m-tool" id="mSettings"><span class="m-ico">⚙</span><span>设置</span></button>
+    <button class="m-tool" id="mTop"><span class="m-ico">↑</span><span>顶部</span></button>
+  </div>
+</div>
+
+<!-- 目录（起点式居中面板）：目录 / 书签 两个 tab，倒序切换 -->
+<div class="drawer-mask" id="catalogMask" hidden></div>
+<aside class="drawer left" id="catalogDrawer" hidden>
+  <header>
+    <div class="catalog-tabs">
+      <button class="cat-tab active" id="catTabToc">目录</button>
+      <button class="cat-tab" id="catTabMarks">书签</button>
+    </div>
+    <span class="catalog-status" id="catalogStatus"></span>
+    <button class="catalog-order" id="catalogOrder">倒序</button>
+    <button id="catalogClose">✕</button>
+  </header>
+  <div class="drawer-body">
+    <div id="catalogBody"><div class="loading">加载目录中…</div></div>
+  </div>
+</aside>
+
+<!-- 段评遮罩：只在窄屏（侧栏退回抽屉时）用，宽屏停靠时 CSS 会强制隐藏 -->
+<div class="drawer-mask" id="commentMask" hidden></div>
+
+<!-- 官方进度不一致提示：刷新/进章时官方章节和当前章不同，问要不要跳转 -->
+<div class="prog-modal-mask" id="progModalMask" hidden></div>
+<div class="prog-modal" id="progModal" hidden role="dialog" aria-modal="true">
+  <h3>官方阅读进度有更新</h3>
+  <p id="progModalText"></p>
+  <div class="prog-modal-btns">
+    <button class="btn primary" id="progModalJump">跳转到官方进度</button>
+    <button class="btn" id="progModalStay">继续看这章</button>
+  </div>
+</div>
+
+<!-- 左缘竖排标签（宽屏）：指南 / 反馈 -->
+<div class="edge-labels" id="edgeLabels">
+  <button class="edge-label" id="edgeGuide">指南</button>
+  <button class="edge-label" id="edgeFeedback">反馈</button>
+</div>
+
+<!-- 指南弹窗：键盘快捷键 -->
+<div class="modal-mask" id="guideMask" hidden></div>
+<div class="modal" id="guideModal" hidden role="dialog" aria-modal="true">
+  <h3>阅读指南</h3>
+  <div class="guide-keys">
+    <div><kbd>←</kbd><kbd>→</kbd><span>上一章 / 下一章</span></div>
+    <div><kbd>↑</kbd><kbd>↓</kbd><span>上下滚动</span></div>
+    <div><kbd>Home</kbd><kbd>End</kbd><span>章首 / 章末</span></div>
+    <div><kbd>PgUp</kbd><kbd>PgDn</kbd><span>整屏翻页</span></div>
+    <div><kbd>Tab</kbd><span>下一段段评（段评打开时）</span></div>
+    <div><kbd>Shift</kbd>+<kbd>Tab</kbd><span>上一段段评（段评打开时）</span></div>
+    <div><kbd>Esc</kbd><span>关闭面板</span></div>
+  </div>
+  <div class="modal-btns"><button class="btn primary" id="guideClose">知道了</button></div>
+</div>
+
+<!-- 反馈弹窗：只存本机 -->
+<div class="modal-mask" id="feedbackMask" hidden></div>
+<div class="modal" id="feedbackModal" hidden role="dialog" aria-modal="true">
+  <h3>反馈</h3>
+  <p class="hint">写下你的反馈，只保存在本机浏览器里，不会上传。</p>
+  <textarea id="feedbackText" rows="4" maxlength="500" placeholder="写下你的反馈…"></textarea>
+  <div class="modal-btns"><button class="btn" id="feedbackCancel">取消</button><button class="btn primary" id="feedbackSave">保存到本机</button></div>
+  <p class="feedback-done" id="feedbackDone" hidden>已保存到本机 ✓</p>
+</div>
+
+<!-- 轻提示（书签缎带、加书架失败等用） -->
+<div class="toast" id="toast" hidden></div>
+
+<script src="/app.js?v=4"></script>
+<script>
+const bookId = qs("book_id");
+const itemId = qs("item_id");
+const readerEl = document.getElementById("reader");
+
+// 顶栏右上角显示登录账号（名字由 <head> 里的 /api/auth/status 回填；
+// 若那次请求还没回来，这里的 .then 会在它完成时补上）
+(function () {
+  var acc = document.getElementById("topbarAccount");
+  if (!acc) return;
+  if (window.__accountName) { acc.textContent = window.__accountName; return; }
+  fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
+    if (d.data && d.data.name) acc.textContent = "已登录：" + d.data.name;
+  }).catch(function () {});
+})();
+
+/* ---------------- 章节状态（放前面：applySettings 在章节加载前就会跑） ---------------- */
+/* 翻页方式：chapter = 章节翻页（一次只看一章，滚完点下一章才换章）；
+   scroll = 滚动翻页（一直往下滚，到底自动续上下一章，无缝衔接） */
+let book = null, catalogFlat = [], catalogData = null, curIndex = -1;
+let blocks = [];            // 已渲染的章节块（DOM 顺序），每块 { itemId, title, el }
+let curBlockIdx = 0;        // 正在读的章节在 blocks 里的位置
+let curItemId = itemId;     // 正在读的章节 item_id
+let lastLoadedIndex = -1;   // 已加载的最后一章在目录里的位置
+let appending = false;      // 正在自动续下一章（防重复加载）
+let summoned = false;       // 窄屏：点正文中间呼出首栏+底部栏的状态
+
+/* ---------------- 阅读设置（按书保存，localStorage） ---------------- */
+const FONTS = {
+  song:  { name: "宋体",     css: '"SimSun","Songti SC",serif' },
+  hei:   { name: "黑体",     css: '"SimHei","PingFang SC",sans-serif' },
+  yahei: { name: "微软雅黑", css: '"Microsoft YaHei","PingFang SC",sans-serif' },
+  kai:   { name: "楷体",     css: '"KaiTi","STKaiti",serif' },
+  serif: { name: "衬线",     css: 'Georgia,"Songti SC","SimSun",serif' },
+  sans:  { name: "无衬线",   css: '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif' },
+};
+const FONT_MAIN = ["hei", "song", "kai"];      // 正文字体常驻三个（起点顺序：黑体/宋体/楷体）
+const FONT_MORE = ["yahei", "serif", "sans"];  // 其余的放 … 菜单里
+/* 默认设置按起点来：黑体 18px、栏宽 800。已存的个人设置会覆盖默认值
+   在 loadSettings 里优先于默认，不会被这行改掉。 */
+const DEFAULT_SETTINGS = { font: "hei", size: 18, lineHeight: 1.9, width: 800, theme: "white", comments: true, pageMode: "chapter", v: 4 };
+function settingsKey() { return "fq-settings:" + (bookId || "default"); }
+// 旧版保存的设置没有 v 字段：升级时只丢弃字体（改用新的默认宋体），字号/行距/栏宽/主题保留
+// v<3 升级：翻页方式重命名——旧“滚动翻页”其实是一章一章看，改名“章节翻页”；
+// 旧“一屏一页”的章节翻页已取消，也归到章节翻页
+function normalizeSettings(s) {
+  if (!s) return null;
+  if ((s.v || 0) < 2) { s = Object.assign({}, s); delete s.font; s.v = 2; }
+  if ((s.v || 0) < 3) {
+    s = Object.assign({}, s);
+    if (s.pageMode === "scroll" || s.pageMode === "page") s.pageMode = "chapter";
+    s.v = 3;
+  }
+  if ((s.v || 0) < 4) {
+    // 页面宽度改档位：旧版是滑杆数值，直接按自动算（自动就是留段评区+工具栏+两边留白后的最大宽度）
+    s = Object.assign({}, s);
+    s.width = "auto";
+    s.v = 4;
+  }
+  return s;
+}
+function loadSettings() {
+  try {
+    const per = normalizeSettings(JSON.parse(localStorage.getItem(settingsKey()) || "null"));
+    if (per) return Object.assign({}, DEFAULT_SETTINGS, per);
+    const glob = normalizeSettings(JSON.parse(localStorage.getItem("fq-settings:default") || "null"));
+    if (glob) return Object.assign({}, DEFAULT_SETTINGS, glob);
+  } catch (e) {}
+  return Object.assign({}, DEFAULT_SETTINGS);
+}
+let settings = loadSettings();
+// 翻页方式再加一层独立记忆（防设置对象升级时丢模式）；旧值 scroll/page 都按章节翻页算
+try {
+  const pm = localStorage.getItem("fq-page-mode");
+  if (pm === "scroll" || pm === "page") { settings.pageMode = "chapter"; localStorage.setItem("fq-page-mode", "chapter"); }
+  else if (pm === "chapter") settings.pageMode = "chapter";
+} catch (e) {}
+/* 页面宽度档位：自动 / 640 / 800 / 900 / 1000 / 1280（跟起点一样）。
+   自动 = 按当前屏幕算出的最大正文宽：屏幕宽 − 段评区 380 − 间隙 24 − 工具栏 56 −
+   工具栏间距 32 − 两边留白 148，封顶 1280（最大档）；大屏上自动一般就是 1280。 */
+const WIDTH_TIERS = [640, 800, 900, 1000, 1280];
+let _sbw = null;
+function scrollbarWidth() {
+  // 滚动条宽（经典滚动条占宽，悬浮滚动条为 0）；只量一次，结果缓存
+  if (_sbw !== null) return _sbw;
+  const outer = document.createElement("div");
+  outer.style.cssText = "visibility:hidden;overflow:scroll;position:absolute;top:-9999px;width:100px;height:100px;";
+  document.body.appendChild(outer);
+  const inner = document.createElement("div");
+  inner.style.width = "100%";
+  outer.appendChild(inner);
+  _sbw = outer.offsetWidth - inner.offsetWidth;
+  outer.remove();
+  return _sbw;
+}
+function autoWidth() {
+  // 自动宽度忽略滚动条：用 innerWidth + 滚动条宽当作满宽再减 640
+  const full = window.innerWidth + scrollbarWidth();
+  return Math.max(560, Math.min(WIDTH_TIERS[WIDTH_TIERS.length - 1], full - 640));
+}
+function effectiveWidth() {
+  return settings.width === "auto" ? autoWidth() : settings.width;
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(settingsKey(), JSON.stringify(settings));
+    localStorage.setItem("fq-settings:default", JSON.stringify(settings));
+  } catch (e) {}
+}
+function applySettings() {
+  document.body.dataset.theme = settings.theme;
+  readerEl.style.setProperty("--reader-font", FONTS[settings.font].css);
+  readerEl.style.setProperty("--reader-size", settings.size + "px");
+  readerEl.style.setProperty("--reader-lineheight", settings.lineHeight);
+  document.getElementById("readerLayout").style.setProperty("--reader-width", effectiveWidth() + "px");
+  /* 目录浮层在阅读列之外（fixed），读不到 readerEl 上的变量；同步一份到 :root 让它跟着正文字号/宽度走 */
+  document.documentElement.style.setProperty("--reader-size", settings.size + "px");
+  document.documentElement.style.setProperty("--reader-width", effectiveWidth() + "px");
+  document.querySelectorAll("#fontOpts button").forEach(b => {
+    if (b.id === "fontMoreBtn") b.classList.toggle("active", FONT_MORE.indexOf(settings.font) >= 0);
+    else b.classList.toggle("active", b.dataset.font === settings.font);
+  });
+  document.querySelectorAll("#fontMoreMenu button").forEach(b =>
+    b.classList.toggle("active", b.dataset.font === settings.font));
+  document.querySelectorAll("#themeOpts button").forEach(b =>
+    b.classList.toggle("active", b.dataset.theme === settings.theme));
+  document.getElementById("sizeVal").textContent = settings.size;
+  document.getElementById("lhVal").textContent = settings.lineHeight.toFixed(1);
+  // 页面宽度档位选中态 + 自动的算出值提示
+  document.querySelectorAll("#widthOpts button").forEach(b =>
+    b.classList.toggle("active", String(settings.width) === b.dataset.width));
+  const hint = document.getElementById("widthHint");
+  if (hint) {
+    if (settings.width === "auto") {
+      const w = effectiveWidth();
+      hint.textContent = "自动：按当前屏幕算出正文宽 " + w + "px" + (w >= WIDTH_TIERS[WIDTH_TIERS.length - 1] ? "（已是最大档）" : "，再大就贴到屏幕边了");
+    } else hint.textContent = "";
+  }
+  // 本章说开关 + 夜间按钮状态（夜间时按钮变“日间”+ 太阳图标，红色）
+  const showC = settings.comments !== false;
+  document.getElementById("commentsSwitch").classList.toggle("on", showC);
+  document.body.classList.toggle("hide-comments", !showC);
+  const isNight = settings.theme === "night";
+  const nightBtn = document.getElementById("toolNight");
+  nightBtn.classList.toggle("active", isNight);
+  // 月亮/太阳两副 SVG 都在 .t-ico 里，靠 active 显隐（CSS），这里只换文字
+  nightBtn.querySelector(".t-txt").textContent = isNight ? "日间" : "夜间";
+  nightBtn.title = isNight ? "日间" : "夜间";
+  document.getElementById("mNight").classList.toggle("active", isNight);
+  // 翻页方式选中态
+  document.querySelectorAll("#pageModeOpts button").forEach(b =>
+    b.classList.toggle("active", b.dataset.mode === (settings.pageMode || "chapter")));
+  // 栏宽变了，右侧控件组要跟着正文走
+  positionSideControls();
+}
+document.getElementById("fontOpts").innerHTML =
+  FONT_MAIN.map(k =>
+    '<button data-font="' + k + '" style="font-family:' + esc(FONTS[k].css) + '">' + esc(FONTS[k].name) + "</button>").join("") +
+  '<button id="fontMoreBtn" title="更多字体" aria-haspopup="true">…</button>';
+document.getElementById("fontMoreMenu").innerHTML =
+  FONT_MORE.map(k =>
+    '<button data-font="' + k + '" style="font-family:' + esc(FONTS[k].css) + '">' + esc(FONTS[k].name) + "</button>").join("");
+function closeFontMenu() { const m = document.getElementById("fontMoreMenu"); if (m) m.hidden = true; }
+function toggleFontMenu() { const m = document.getElementById("fontMoreMenu"); if (m) m.hidden = !m.hidden; }
+document.querySelectorAll("#fontOpts button[data-font]").forEach(b =>
+  b.onclick = () => { settings.font = b.dataset.font; saveSettings(); applySettings(); closeFontMenu(); });
+document.getElementById("fontMoreBtn").onclick = (e) => { e.stopPropagation(); toggleFontMenu(); };
+document.querySelectorAll("#fontMoreMenu button").forEach(b =>
+  b.onclick = (e) => { e.stopPropagation(); settings.font = b.dataset.font; saveSettings(); applySettings(); closeFontMenu(); });
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#fontMoreMenu") && !e.target.closest("#fontMoreBtn")) closeFontMenu();
+});
+document.querySelectorAll("#themeOpts button").forEach(b =>
+  b.onclick = () => { settings.theme = b.dataset.theme; saveSettings(); applySettings(); });
+document.getElementById("sizeMinus").onclick = () => { settings.size = Math.max(14, settings.size - 1); saveSettings(); applySettings(); };
+document.getElementById("sizePlus").onclick = () => { settings.size = Math.min(32, settings.size + 1); saveSettings(); applySettings(); };
+document.getElementById("lhMinus").onclick = () => { settings.lineHeight = Math.max(1.4, Math.round((settings.lineHeight - 0.1) * 10) / 10); saveSettings(); applySettings(); };
+document.getElementById("lhPlus").onclick = () => { settings.lineHeight = Math.min(2.6, Math.round((settings.lineHeight + 0.1) * 10) / 10); saveSettings(); applySettings(); };
+document.querySelectorAll("#widthOpts button").forEach(b =>
+  b.onclick = () => { settings.width = b.dataset.width === "auto" ? "auto" : +b.dataset.width; saveSettings(); applySettings(); });
+const settingsPanel = document.getElementById("settingsPanel");
+const settingsMask = document.getElementById("settingsMask");
+/* 设置面板开关：宽屏屏幕居中浮出（CSS 定位置），窄屏是底部半屏抽屉；点遮罩关面板 */
+function closeSettingsPanel() {
+  if (settingsPanel.hidden) return; // 已经关了
+  // 先播退出动画（淡出 + 轻移），播完再真正隐藏
+  settingsPanel.classList.add("closing");
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    // 如果中途又打开了（closing 被 toggleSettingsPanel 拿掉），就别隐藏
+    if (!settingsPanel.classList.contains("closing")) return;
+    settingsPanel.hidden = true;
+    settingsMask.hidden = true;
+    settingsPanel.classList.remove("closing");
+    closeFontMenu();
+  };
+  settingsPanel.addEventListener("animationend", finish, { once: true });
+  setTimeout(finish, 220); // 兜底：动画事件没触发时也隐藏
+}
+function toggleSettingsPanel(anchorBtn) {
+  if (settingsPanel.hidden === false) {
+    closeSettingsPanel();
+  } else {
+    // 如果正播着关闭动画（马上又点开），先取消关闭
+    settingsPanel.classList.remove("closing");
+    settingsPanel.hidden = false;
+    settingsMask.hidden = false;
+    // 宽屏相对打开它的按钮浮现（贴在工具栏左侧）；窄屏是底部抽屉，不定位
+    lastSettingsAnchor = anchorBtn || null;
+    positionPanelByAnchor(settingsPanel, lastSettingsAnchor);
+  }
+}
+settingsMask.onclick = closeSettingsPanel;
+/* 点二级菜单外面关菜单（设置 / 目录）：遮罩点一下会关，这里是兜底——
+   点面板里面、点打开它的工具栏按钮、点遮罩本身时不走这里（遮罩自己的 onclick 会关，
+   避免一次点击关两次）；面板正在播关闭动画时也不重复关 */
+document.addEventListener("click", (e) => {
+  if (settingsPanel.hidden === false && !settingsPanel.classList.contains("closing")) {
+    if (!settingsPanel.contains(e.target) && !e.target.closest("#toolSettings, #mSettings") && e.target !== settingsMask) {
+      closeSettingsPanel();
+    }
+  }
+  const cat = document.getElementById("catalogDrawer");
+  if (!cat.hidden && !cat.classList.contains("closing")) {
+    if (!cat.contains(e.target) && !e.target.closest("#toolCatalog, #mCatalog") && e.target !== document.getElementById("catalogMask")) {
+      closeDrawers();
+    }
+  }
+});
+document.getElementById("settingsClose").onclick = () => {
+  closeSettingsPanel();
+};
+document.getElementById("commentsSwitch").onclick = () => {
+  settings.comments = !(settings.comments !== false);
+  saveSettings(); applySettings();
+};
+document.getElementById("resetSettings").onclick = () => {
+  settings = Object.assign({}, DEFAULT_SETTINGS);
+  try { localStorage.removeItem(settingsKey()); } catch (e) {}
+  saveSettings(); applySettings();
+};
+/* 右侧悬浮工具栏（起点式）：目录 / 书详情 / 加书架 / 夜间 / 设置 */
+document.getElementById("mShelf").onclick = () => { location.href = "/"; };
+/* 目录：起点式居中大面板（CSS 居中定位置，不贴工具栏按钮） */
+document.getElementById("toolCatalog").onclick = () => {
+  openDrawer("catalogMask", "catalogDrawer");
+  renderCatalogDrawer();
+};
+document.getElementById("toolDetail").onclick = () => {
+  window.open("/book.html?book_id=" + encodeURIComponent(bookId), "_blank");
+};
+document.getElementById("toolSettings").onclick = () => toggleSettingsPanel(document.getElementById("toolSettings"));
+/* 加书架：查本地书架状态，点一下加/移出（走已有 /api/shelf 接口，本地+远程都同步） */
+let inShelf = false;
+function updateShelfBtn() {
+  const btn = document.getElementById("toolShelf");
+  btn.classList.toggle("active", inShelf);
+  btn.querySelector(".t-txt").textContent = inShelf ? "已在书架" : "加书架";
+  btn.title = inShelf ? "移出书架" : "加入书架";
+}
+async function refreshShelfState() {
+  try {
+    const d = await api("/api/shelf/" + encodeURIComponent(bookId) + "/in-shelf");
+    inShelf = !!d.in_shelf;
+  } catch (e) { inShelf = false; }
+  updateShelfBtn();
+}
+document.getElementById("toolShelf").onclick = async () => {
+  const btn = document.getElementById("toolShelf");
+  btn.disabled = true;
+  try {
+    if (inShelf) {
+      await api("/api/shelf/" + encodeURIComponent(bookId), { method: "DELETE" });
+      inShelf = false;
+    } else {
+      await api("/api/shelf", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ book_id: bookId, title: (book && book.title) || "", author: (book && book.author) || "", cover: (book && book.cover) || "" })
+      });
+      inShelf = true;
+    }
+    updateShelfBtn();
+  } catch (e) {
+    showToast("操作失败：" + (e.message || "请重试"));
+  } finally { btn.disabled = false; }
+};
+/* 翻页方式切换 */
+document.querySelectorAll("#pageModeOpts button").forEach(b =>
+  b.onclick = () => { if ((settings.pageMode || "scroll") !== b.dataset.mode) setPageMode(b.dataset.mode); });
+/* 夜间切换（右侧工具栏和窄屏底部栏共用） */
+function toggleNight() {
+  if (settings.theme === "night") {
+    settings.theme = (settings._lastTheme && settings._lastTheme !== "night") ? settings._lastTheme : "white";
+  } else {
+    settings._lastTheme = settings.theme;
+    settings.theme = "night";
+  }
+  saveSettings(); applySettings();
+}
+document.getElementById("toolNight").onclick = toggleNight;
+document.getElementById("mNight").onclick = toggleNight;
+document.getElementById("toolTop").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+/* 窄屏底部呼出栏（官方 App 式） */
+document.getElementById("mCatalog").onclick = () => {
+  openDrawer("catalogMask", "catalogDrawer");
+  renderCatalogDrawer();
+};
+document.getElementById("mSettings").onclick = () => toggleSettingsPanel(document.getElementById("mSettings"));
+document.getElementById("mTop").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+const mSlider = document.getElementById("mSlider");
+mSlider.addEventListener("input", () => {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  window.scrollTo(0, (+mSlider.value / 100) * Math.max(0, max));
+});
+/* 点正文中间呼出/收起首栏+底部栏（只在窄屏；点按钮、选文字、面板打开时不触发） */
+document.getElementById("reader").addEventListener("click", e => {
+  if (window.innerWidth > 1180) return;
+  if (e.target.closest("button")) return;
+  if (window.getSelection && window.getSelection().toString()) return;
+  if (settingsPanel.hidden === false || !document.getElementById("catalogDrawer").hidden) return;
+  summoned = !summoned;
+  updateChrome();
+});
+/* ---------------- 左缘标签：指南 / 反馈 ---------------- */
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { t.hidden = true; }, 2500);
+}
+function openGuide() {
+  document.getElementById("guideMask").hidden = false;
+  document.getElementById("guideModal").hidden = false;
+}
+function closeGuide() {
+  document.getElementById("guideMask").hidden = true;
+  document.getElementById("guideModal").hidden = true;
+}
+function openFeedback() {
+  document.getElementById("feedbackDone").hidden = true;
+  document.getElementById("feedbackMask").hidden = false;
+  document.getElementById("feedbackModal").hidden = false;
+  document.getElementById("feedbackText").focus();
+}
+function closeFeedback() {
+  document.getElementById("feedbackMask").hidden = true;
+  document.getElementById("feedbackModal").hidden = true;
+}
+document.getElementById("edgeGuide").onclick = openGuide;
+document.getElementById("guideClose").onclick = closeGuide;
+document.getElementById("guideMask").onclick = closeGuide;
+document.getElementById("edgeFeedback").onclick = openFeedback;
+document.getElementById("feedbackCancel").onclick = closeFeedback;
+document.getElementById("feedbackMask").onclick = closeFeedback;
+document.getElementById("feedbackSave").onclick = () => {
+  const ta = document.getElementById("feedbackText");
+  const text = ta.value.trim();
+  if (!text) { ta.focus(); return; }
+  try {
+    const list = JSON.parse(localStorage.getItem("fq-feedback") || "[]");
+    list.push({ text, time: Date.now() });
+    localStorage.setItem("fq-feedback", JSON.stringify(list));
+  } catch (e) {}
+  ta.value = "";
+  document.getElementById("feedbackDone").hidden = false;
+};
+
+/* ---------------- 书籍信息卡 + 面包屑（起点式，书名回来后渲染） ---------------- */
+function fmtCount(n) {
+  const s = String(n == null ? "" : n);
+  if (/^\d+$/.test(s)) return Number(s).toLocaleString("en-US");
+  return s;
+}
+/* 官方 creationStatus 是数字码：0 连载中，1 已完结。
+   已经是文字就直接用；空就返回 ""，调用方会省略这一列。 */
+function statusText(s) {
+  if (s === "0" || s === 0) return "连载中";
+  if (s === "1" || s === 1) return "已完结";
+  return s ? String(s) : "";
+}
+function renderCrumb() {
+  const crumb = document.getElementById("crumb");
+  if (!book || !book.title) return;
+  crumb.hidden = false;
+  crumb.innerHTML = '<a href="/">首页</a><span class="crumb-sep">&gt;</span>' +
+    '<a href="/book.html?book_id=' + encodeURIComponent(bookId) + '">' + esc(book.title) + "</a>";
+}
+function renderBookCard() {
+  const card = document.getElementById("bookCard");
+  if (!book || !book.title) return;
+  card.hidden = false;
+  const cover = document.getElementById("biCover");
+  cover.src = book.cover || "";
+  cover.alt = book.title;
+  document.getElementById("biTitle").textContent = book.title;
+  document.getElementById("biAuthor").textContent = (book.author || "") + " 著";
+  const cols = [];
+  const type = (book.categories && book.categories[0]) || book.genre || "";
+  if (type) cols.push({ k: "类型", v: type });
+  const stTxt = statusText(book.status);
+  if (stTxt) cols.push({ k: "状态", v: stTxt });
+  if (book.read_count !== "" && book.read_count != null) cols.push({ k: "人在读", v: fmtCount(book.read_count) });
+  document.getElementById("biCols").innerHTML = cols.map(c =>
+    '<div class="bi-col"><span class="bi-col-k">' + esc(c.k) + '</span><span class="bi-col-v">' + esc(c.v) + "</span></div>").join("");
+  const n = book.read_count;
+  const num = n != null && n !== "" ? +String(n).replace(/[^0-9.]/g, "") : 0;
+  document.getElementById("biJourney").textContent = num > 0
+    ? "与" + fmtCount(n) + "位书友共同开启《" + book.title + "》的阅读之旅"
+    : "正在阅读《" + book.title + "》";
+  const tags = document.getElementById("biTags");
+  if (book.categories && book.categories.length) {
+    tags.hidden = false;
+    tags.textContent = book.categories.join(" · ");
+  } else tags.hidden = true;
+}
+document.getElementById("biBookmark").onclick = () => {
+  showToast("点击加入书签后，阅读进度可以在目录及书架中查看");
+};
+
+applySettings();
+updateChrome();
+
+/* 章节副标题（起点式，居中）：书名 · 作者 · 字数 · 发布时间（YYYY-MM-DD HH:MM） */
+const BOOK_ICO = '<svg class="meta-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>';
+const AUTHOR_ICO = '<svg class="meta-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+function chapterSubHTML(ch, meta) {
+  const parts = [];
+  if (book.title) parts.push('<span class="meta-item">' + BOOK_ICO + esc(book.title) + "</span>");
+  if (book.author) parts.push('<span class="meta-item">' + AUTHOR_ICO + esc(book.author) + "</span>");
+  if (ch.word_count) parts.push(esc(ch.word_count) + "字");
+  const cur = meta || (curIndex >= 0 ? catalogFlat[curIndex] : null);
+  const ts = cur && cur.first_pass_time ? cur.first_pass_time : 0;
+  if (ts) parts.push(esc(fmtDateTime(ts).slice(0, 16)));
+  if (ch.source === "ssr") parts.push("本章由备用线路提供");
+  return parts.join('<span class="meta-sep"> · </span>');
+}
+
+/* 章节正文渲染：一章就是一个 .chapter-block（标题 + 段落），滚动翻页时多章并排在页面里 */
+function parasHTML(list) {
+  return list.map(p => '<p class="para" data-idx="' + p.idx + '">' + esc(p.text) +
+    '<button class="bubble" data-idx="' + p.idx + '" hidden></button></p>').join("");
+}
+// ch：/api/chapter 返回的章节；meta：目录里的章节（带 first_pass_time）
+// 返回 { itemId, title, el }，el 是装好标题+段落的章节块
+function buildChapterBlock(ch, meta) {
+  const el = document.createElement("div");
+  el.className = "chapter-block";
+  el.dataset.itemId = meta ? meta.item_id : itemId;
+  el.innerHTML = '<h1 class="chapter-title">' + esc(ch.title || "") + "</h1>" +
+    '<div class="chapter-sub">' + chapterSubHTML(ch, meta) + "</div>" + parasHTML(ch.paragraphs || []);
+  return { itemId: el.dataset.itemId, title: ch.title || "", el };
+}
+function readUrl(ch) {
+  return "/read.html?book_id=" + encodeURIComponent(bookId) + "&item_id=" + encodeURIComponent(ch.item_id);
+}
+
+/* ---------------- 章节加载 ---------------- */
+
+async function loadAll() {
+  if (!bookId || !itemId) {
+    document.getElementById("chapterBox").innerHTML = '<div class="error">缺少 book_id 或 item_id，请从书籍页进入。</div>';
+    return;
+  }
+  /* 四个独立请求并行发起（原来是串行等：书名 2-3 秒 + 目录冷缓存 2.6 秒 + 官方进度 1 秒，
+     加起来打开阅读器要等 5 秒以上）。正文最重要：先等正文立刻渲染；
+     书名、目录、官方进度随后补上，不阻塞正文。 */
+  book = { title: "", author: "" };
+  refreshShelfState(); // 加书架按钮的初始状态（只查本地书架，不阻塞正文）
+  const bookP = api("/api/book/" + encodeURIComponent(bookId)).catch(() => ({ title: "", author: "" }));
+  const catalogP = api("/api/book/" + encodeURIComponent(bookId) + "/catalog").catch(() => null);
+  const chP = api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(itemId));
+  const progP = api("/api/shelf/" + encodeURIComponent(bookId) + "/progress").catch(() => null);
+
+  // 正文先行：不等书名/目录，拿到就渲染（目录没回来时先按 null 渲染，回来后再补副标题和导航）
+  const box = document.getElementById("chapterBox");
+  let ch;
+  try { ch = await chP; }
+  catch (e) { showError(box, e); return; }
+  document.title = ch.title + " · 番茄小说";
+  const block = buildChapterBlock(ch, null);
+  box.innerHTML = "";
+  box.appendChild(block.el);
+  blocks = [block];
+  curBlockIdx = 0;
+  curItemId = String(itemId);
+  lastLoadedIndex = curIndex;
+  // 记阅读进度（仅当书在书架里；不带段落序号，只更新本地，不动官方）
+  fetch("/api/shelf/" + encodeURIComponent(bookId) + "/progress", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item_id: itemId, item_title: ch.title }),
+  }).catch(() => {});
+  loadStatsFor(itemId, block.el);
+  updateProgress();
+  positionSideControls();
+  // 先按本地进度立刻恢复位置，不等官方进度（官方要 ~0.8 秒，之前用户会先在
+  // 章头停一下再跳）。官方回来后 progP.then 会再恢复一次，官方更新就覆盖。
+  restoreReadPos();
+  // 后台预取当前段的段评：点气泡时直接读 60 秒缓存，不用再等 ~0.9 秒。
+  setTimeout(() => {
+    const para = currentParaIdx();
+    api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(itemId) +
+        "/comments?para=" + para).catch(() => {});
+  }, 1200);
+
+  // 书名回来：补正文副标题（书名/作者/发布时间）；顶栏不再放书名
+  bookP.then(b => {
+    book = b || { title: "", author: "" };
+    document.title = ch.title + " · " + (book.title || "番茄小说");
+    document.getElementById("tocBtn2").href = "/book.html?book_id=" + encodeURIComponent(bookId);
+    refreshChapterSub(block, ch);
+    renderCrumb();
+    renderBookCard();
+  });
+  // 目录回来：补上一章/下一章导航和副标题里的发布时间
+  catalogP.then(cd => {
+    if (!cd) return;
+    catalogData = cd;
+    catalogFlat = catalogData.volumes.flatMap(v => v.chapters);
+    curIndex = catalogFlat.findIndex(c => String(c.item_id) === String(itemId));
+    lastLoadedIndex = curIndex;
+    updateNav();
+    refreshChapterSub(block, ch);
+    // 后台预取上一章/下一章正文：点翻章时直接读服务端 30 分钟缓存，不用再等
+    // ~0.7-1 秒的接口。只预取相邻两章，不浪费。
+    if (curIndex > 0) {
+      const prev = catalogFlat[curIndex - 1];
+      if (prev) api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(prev.item_id)).catch(() => {});
+    }
+    if (curIndex >= 0 && curIndex + 1 < catalogFlat.length) {
+      const next = catalogFlat[curIndex + 1];
+      if (next) api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(next.item_id)).catch(() => {});
+    }
+  });
+  // 官方进度回来：章节不一致就弹提示让用户选是否跳转；一致则按时间戳恢复位置。
+  // 用轻量接口 /api/shelf/<bookId>/progress（只拉一次官方进度），
+  // 不用整个 /api/shelf（要拉书架列表+详情，约 2.8s）——阅读页只关心这一本书。
+  progP.then(prog => {
+    if (prog && prog.item_id) {
+      officialProg = {
+        item_id: prog.item_id,
+        item_title: prog.item_title || "",
+        read_progress: prog.read_progress || 0,
+        read_timestamp: prog.read_timestamp || 0,
+      };
+      if (String(prog.item_id) !== String(itemId)) {
+        /* 章节不一致时，两种情况不弹提示：
+           (1) 官方进度就是网页自己同步的（官方章 == 网页上次写回的章）——用户在网页上
+               翻前/后章是故意的，不是跨设备冲突；
+           (2) 刚从本书另一章翻过来（上一章/下一章/目录，referrer 是另一章的阅读页）——
+               也是主动翻章，翻章中途不需要打断。
+           只在真正从外部进来（书架、继续阅读、刷新）且官方章不是网页自己写的时才弹，
+           那才说明手机 App 在另一章有了新进度。 */
+        const officialIsOwnSync = lastSyncedItemId && String(prog.item_id) === String(lastSyncedItemId);
+        const cameFromAnotherChapter = (() => {
+          try {
+            const ref = new URL(document.referrer);
+            if (!/read\.html$/.test(ref.pathname)) return false;
+            if (ref.searchParams.get("book_id") !== String(bookId)) return false;
+            const refItem = ref.searchParams.get("item_id");
+            return refItem && String(refItem) !== String(itemId);
+          } catch (e) { return false; }
+        })();
+        if (!officialIsOwnSync && !cameFromAnotherChapter) {
+          showProgressMismatch({ last_item_id: prog.item_id, last_item_title: prog.item_title || "" });
+        } else {
+          restoreReadPos();
+        }
+      } else {
+        restoreReadPos();
+      }
+    } else {
+      restoreReadPos();
+    }
+  });
+}
+
+/* 正文先渲染时书名/目录还没回来，副标题（书名·作者·字数·发布时间）是空的；
+   等书名或目录回来后按当前 book / curIndex 重新算一遍补上。 */
+function refreshChapterSub(block, ch) {
+  const el = block && block.el && block.el.querySelector(".chapter-sub");
+  if (!el) return;
+  el.innerHTML = chapterSubHTML(ch, null);
+}
+
+function updateNav() {
+  const prev = curIndex > 0 ? catalogFlat[curIndex - 1] : null;
+  const next = curIndex >= 0 && curIndex < catalogFlat.length - 1 ? catalogFlat[curIndex + 1] : null;
+  const setNav = (id, ch, d) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.disabled = !ch;
+    el.onclick = () => goChapter(d);
+  };
+  setNav("prevBtn2", prev, -1); setNav("nextBtn2", next, 1);
+  // 窄屏底部呼出栏的翻章按钮
+  setNav("mPrevBtn", prev, -1); setNav("mNextBtn", next, 1);
+  document.getElementById("bottomNav").hidden = false;
+}
+
+/* ---------------- 段评气泡（按章节块挂，段评数按章节分别取） ---------------- */
+let statsByChapter = {};
+async function loadStatsFor(chapterItemId, blockEl) {
+  if (statsByChapter[chapterItemId]) { wireBubbles(blockEl, statsByChapter[chapterItemId], chapterItemId); updateHotBanner(); return; }
+  try {
+    const st = await api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(chapterItemId) + "/comments/stats");
+    statsByChapter[chapterItemId] = st;
+    wireBubbles(blockEl, st, chapterItemId);
+    updateHotBanner();
+  } catch (e) { /* 段评数取不到不阻塞正文 */ }
+}
+/* “讨论热烈”横幅：本章段评总数（段评数接口按段落返回，求和），0 条就藏起来 */
+function updateHotBanner() {
+  const banner = document.getElementById("hotBanner");
+  const st = statsByChapter[curItemId];
+  let n = 0;
+  if (st) n = Object.values(st).reduce((a, b) => a + (b || 0), 0);
+  if (n > 0) {
+    banner.hidden = false;
+    document.getElementById("hotText").textContent = "讨论热烈：本章含" + n + "条段评";
+  } else banner.hidden = true;
+}
+// 给一章里的段落挂气泡（同一段只挂一次）
+function wireBubbles(blockEl, st, chapterItemId) {
+  if (!blockEl) return;
+  blockEl.querySelectorAll(".para").forEach(p => {
+    const n = st[p.dataset.idx];
+    if (!n) return;
+    const b = p.querySelector(".bubble");
+    if (!b || !b.hidden) return;
+    b.hidden = false;
+    b.textContent = "💬 " + n;
+    if (n >= 100) b.classList.add("has-many");
+    b.onclick = ev => { ev.stopPropagation(); openComments(+p.dataset.idx, n, chapterItemId); };
+    // 点段落文字也能打开段评（仅宽屏；窄屏只点气泡才开，点文字是呼出/收起工具栏）
+    p.classList.add("has-comments");
+    p.onclick = () => {
+      if (settings.comments === false) return;
+      if (window.innerWidth <= 1180) return;
+      if (window.getSelection && window.getSelection().toString()) return;
+      openComments(+p.dataset.idx, n, chapterItemId);
+    };
+  });
+}
+
+/* ---------------- 翻页方式：章节翻页 / 滚动翻页 ---------------- */
+/* 章节翻页（chapter）：一次只看一章，整章滚动读完，点上一章/下一章才换章。
+   滚动翻页（scroll）：一直往下滚，滚到底自动把下一章续在下面，无缝衔接。 */
+function recordProgress(chapterItemId, chapterTitle) {
+  fetch("/api/shelf/" + encodeURIComponent(bookId) + "/progress", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item_id: chapterItemId, item_title: chapterTitle }),
+  }).catch(() => {});
+}
+/* ---------------- 章内续读位置 + 双向同步 ---------------- */
+/* 章节翻页模式：只看一章，滚动比例就是该章读到的位置；回书架再回来，恢复到上次读的一半，
+   而不是回到章头。滚动翻页模式章节是续在下面的，章内位置用章级进度即可，这里不存。
+   位置有两个来源：官方云端（App 和网页都往那儿写，段落序号 read_progress）和
+   本地 localStorage（滚动比例 + 时间戳）。恢复时按时间戳取较新的那一个。 */
+let officialProg = null;   // 本书的官方进度 {item_id, item_title, read_progress, read_timestamp}
+/* 网页上次成功写回官方的章节（localStorage 持久化，跨刷新/翻章）。
+   用途：区分“官方进度是网页自己同步的”和“官方进度是手机 App 写上去的”。
+   如果官方章 == 网页上次写的章，说明官方进度就是网页自己的同步，用户翻前/后章
+   是故意的，不是跨设备冲突——这时不弹“进度不一致”提示。 */
+let lastSyncedItemId = null;
+try { lastSyncedItemId = localStorage.getItem("fq-sync:" + bookId) || null; } catch (e) {}
+function posKey() { return "fq-pos:" + bookId + ":" + (curItemId || itemId); }
+function readLocalPos() {
+  try {
+    const raw = localStorage.getItem(posKey());
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (o && isFinite(o.frac) && o.frac > 0 && o.frac < 1) return o;
+    // 兼容旧版只存比例的写法
+    const v = parseFloat(raw);
+    if (isFinite(v) && v > 0 && v < 1) return { frac: v, ts: 0 };
+  } catch (e) {}
+  return null;
+}
+function saveReadPos() {
+  if (!bookId || !curItemId) return;
+  if ((settings.pageMode || "chapter") !== "chapter") return;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  if (max <= 0) return;
+  const frac = Math.min(1, Math.max(0, (window.scrollY || 0) / max));
+  try { localStorage.setItem(posKey(), JSON.stringify({ frac, ts: Math.floor(Date.now() / 1000) })); } catch (e) {}
+}
+/* 当前读到第几个段落（段落序号 = 官方 read_progress 的单位）：取视口顶部
+   第一个还露着的段落的 data-idx。 */
+function currentParaIdx() {
+  const box = document.getElementById("chapterBox");
+  if (!box) return 0;
+  const paras = box.querySelectorAll(".chapter-block .para");
+  let cur = 0;
+  for (const p of paras) {
+    const r = p.getBoundingClientRect();
+    if (r.bottom <= 90) { cur = parseInt(p.dataset.idx || "0", 10) || 0; continue; }
+    if (r.top <= 90) { cur = parseInt(p.dataset.idx || "0", 10) || 0; }
+    break;
+  }
+  return cur;
+}
+function scrollToPara(idx) {
+  const box = document.getElementById("chapterBox");
+  if (!box) return false;
+  const el = box.querySelector('.chapter-block .para[data-idx="' + idx + '"]');
+  if (!el) return false;
+  window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - 90));
+  return true;
+}
+/* 把当前进度写回官方（网页→App 同步：章节 + 段落序号）。
+   关键保护：只往前写，不往后退——如果当前章比官方章更早（回看旧章），
+   不写回，否则会把 App 里更远的进度抹掉（浏览器复核时就因此把第14章/153段
+   抹回了第13章/0段）。官方进度还没拉到时也不写，等拉到了再说。 */
+/* 同步当前阅读进度到官方（网页→App）。force=true 时是用户点的“↻ 同步”
+   按钮：明确要把当前所在位置写回去，即使是回看旧章（比如 18 章看完回
+   17 章重读），也照写——用户亲手点的，就是他的真实位置，守卫不该拦。
+   force 为空时是自动同步（滚动/定时/切后台）：可能带着过期的 officialProg，
+   回看旧章就不写，防止把手机 App 的新进度抹掉。 */
+function syncProgressToServer(force) {
+  if (!bookId || !curItemId) return;
+  if (!officialProg || !officialProg.item_id) return;
+  if (!catalogFlat || !catalogFlat.length) return;  // 目录没拉到，无法比对章节先后，不写
+  const curIdx = catalogFlat.findIndex(c => String(c.item_id) === String(curItemId));
+  const offIdx = catalogFlat.findIndex(c => String(c.item_id) === String(officialProg.item_id));
+  if (!force && curIdx >= 0 && offIdx >= 0 && curIdx < offIdx) return;  // 自动同步时回看旧章，不回写
+  const title = (blocks && blocks[curBlockIdx] && blocks[curBlockIdx].title) || "";
+  const para = currentParaIdx();
+  fetch("/api/shelf/" + encodeURIComponent(bookId) + "/progress", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ item_id: curItemId, item_title: title, read_progress: para, force: !!force }),
+  }).then(r => r.json()).then(d => {
+    /* 只有服务端确认写回了（没被“只往前写”守卫拦下），才记为“网页上次写的章”。
+       如果服务端拦下了（手机 App 已读更远），不更新 lastSyncedItemId，
+       这样之后进章比对时官方章 != 网页上次写的章，弹窗才会正常出现。 */
+    if (d && d.ok && !d.remote_skipped) {
+      lastSyncedItemId = String(curItemId);
+      try { localStorage.setItem("fq-sync:" + bookId, lastSyncedItemId); } catch (e) {}
+      if (officialProg) {
+        officialProg.item_id = String(curItemId);
+        officialProg.read_progress = para;
+        officialProg.read_timestamp = Math.floor(Date.now() / 1000);
+      }
+    }
+  }).catch(() => {});
+}
+let lastSyncAt = 0;
+function syncProgressThrottled() {
+  const now = Date.now();
+  if (now - lastSyncAt < 60000) return;   // 滚动中最多 60 秒写回一次
+  lastSyncAt = now;
+  syncProgressToServer();
+}
+/* 恢复位置：官方段落和本地比例按时间戳取较新的。官方章节和当前章不一致时不自动跳，
+   由调用方弹提示让用户选。 */
+function restoreReadPos() {
+  if ((settings.pageMode || "chapter") !== "chapter") return;
+  const local = readLocalPos();
+  const off = officialProg;
+  const offSame = off && String(off.item_id) === String(curItemId || itemId);
+  const offPara = offSame ? (parseInt(off.read_progress, 10) || 0) : 0;
+  const offTs = offSame ? (parseInt(off.read_timestamp, 10) || 0) : 0;
+  const localTs = local ? (parseInt(local.ts, 10) || 0) : 0;
+  // 官方更新（App 或网页写回）且比本地新 → 用官方段落；否则用本地比例。
+  // 官方和本地时间很接近（5 秒内）时优先用官方：两者其实是同一次阅读，
+  // 官方是跨设备同步的准源；且浏览器时钟和服务器时钟可能有几秒偏差，
+  // 不能让这几秒的偏差决定用哪个位置（实测：关旧窗口存本地位置和服务端
+  // 恢复官方进度只差一两秒，本地反而“更新”，导致继续阅读落在了本地的 65%
+  // 而不是官方的 153 段）。
+  const useOfficial = offPara > 0 && offTs >= localTs - 5;
+  const go = () => {
+    if (useOfficial) {
+      if (scrollToPara(offPara)) return;
+    }
+    if (local) {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (max > 0) window.scrollTo(0, Math.round(local.frac * max));
+    }
+  };
+  // 布局刚渲染完可能还没定（字体/图片），双 rAF + 300ms 再补一次
+  requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(go, 300);
+  // 注意：这里不立即写回官方。刚恢复完布局还没完全定，读到的段落号可能偏
+  // （复核时 153 段被写成 144 段）；等用户真正滚动（60 秒节流）或离开页面
+  // 时再写回，那时位置才是准的。
+}
+/* 官方进度章节和当前章不一致：弹提示，让用户选跳不跳。 */
+function showProgressMismatch(mine) {
+  const mask = document.getElementById("progModalMask");
+  const modal = document.getElementById("progModal");
+  const text = document.getElementById("progModalText");
+  if (!mask || !modal || !text) { restoreReadPos(); return; }
+  const curTitle = (blocks && blocks[curBlockIdx] && blocks[curBlockIdx].title) || "";
+  const offTitle = mine.last_item_title || "";
+  text.textContent = "你在手机 App（官方）上读到了「" + offTitle + "」，当前网页在看「" +
+    (curTitle || "本章") + "」。要跳到官方进度那章吗？";
+  const close = () => { mask.hidden = true; modal.hidden = true; };
+  document.getElementById("progModalJump").onclick = () => {
+    close();
+    location.href = "/read.html?book_id=" + encodeURIComponent(bookId) +
+      "&item_id=" + encodeURIComponent(mine.last_item_id);
+  };
+  document.getElementById("progModalStay").onclick = () => {
+    close();
+    restoreReadPos();
+  };
+  mask.hidden = false;
+  modal.hidden = false;
+}
+// 滚动翻页：续上下一章（加到页面最下面，带标题；失败就停在这，不打断阅读）
+async function appendNextChapter(scrollAfter) {
+  if (appending) return;
+  const nextIdx = lastLoadedIndex + 1;
+  if (nextIdx < 0 || nextIdx >= catalogFlat.length) return;
+  const meta = catalogFlat[nextIdx];
+  appending = true;
+  try {
+    const ch = await api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(meta.item_id));
+    const block = buildChapterBlock(ch, meta);
+    document.getElementById("chapterBox").appendChild(block.el);
+    blocks.push(block);
+    lastLoadedIndex = nextIdx;
+    loadStatsFor(meta.item_id, block.el);
+    if (scrollAfter) block.el.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { /* 续章失败就停在这里 */ }
+  appending = false;
+}
+// 滚动翻页：滚到底附近（800px 内）就自动续下一章
+function maybeAppendNext() {
+  if ((settings.pageMode || "chapter") !== "scroll") return;
+  if (appending) return;
+  if (lastLoadedIndex < 0 || lastLoadedIndex >= catalogFlat.length - 1) return;
+  const remain = document.documentElement.scrollHeight - window.innerHeight - (window.scrollY || 0);
+  if (remain < 800) appendNextChapter(false);
+}
+// 滚动翻页：现在读到哪一章了（按章节块的顶离视口顶的距离算），变了就更新导航、标题和进度
+function updateCurrentChapter() {
+  if (blocks.length <= 1) return;
+  let idx = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const r = blocks[i].el.getBoundingClientRect();
+    if (r.top <= 120) idx = i; else break;
+  }
+  if (idx === curBlockIdx) return;
+  curBlockIdx = idx;
+  const b = blocks[idx];
+  curItemId = b.itemId;
+  curIndex = catalogFlat.findIndex(c => String(c.item_id) === String(b.itemId));
+  document.title = b.title + " · " + (book.title || "番茄小说");
+  updateNav();
+  updateHotBanner();
+  recordProgress(b.itemId, b.title);
+}
+// 上一章 / 下一章：章节翻页是整页打开；滚动翻页是滚到上一章/下一章的标题处
+// （下一章还没加载就先加载再滚；已经是第一块、前面还有章，就整页打开上一章）
+function goChapter(d) {
+  if ((settings.pageMode || "chapter") === "scroll") {
+    const target = curBlockIdx + d;
+    if (target >= 0 && target < blocks.length) {
+      blocks[target].el.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (d > 0) { appendNextChapter(true); return; }
+    const prev = curIndex > 0 ? catalogFlat[curIndex - 1] : null;
+    if (prev) location.href = readUrl(prev);
+    return;
+  }
+  const ch = d < 0
+    ? (curIndex > 0 ? catalogFlat[curIndex - 1] : null)
+    : (curIndex >= 0 && curIndex < catalogFlat.length - 1 ? catalogFlat[curIndex + 1] : null);
+  if (ch) location.href = readUrl(ch);
+}
+function setPageMode(mode) {
+  settings.pageMode = mode;
+  saveSettings();
+  try { localStorage.setItem("fq-page-mode", mode); } catch (e) {}
+  document.querySelectorAll("#pageModeOpts button").forEach(b =>
+    b.classList.toggle("active", b.dataset.mode === mode));
+  if (mode === "chapter" && blocks.length > 1) {
+    // 切回章节翻页：只留正在读的那一章，其他已续的章从页面上拿掉，回到该章顶部
+    const cur = blocks[curBlockIdx];
+    blocks.forEach(b => { if (b !== cur) b.el.remove(); });
+    blocks = [cur];
+    lastLoadedIndex = curIndex;
+    window.scrollTo(0, 0);
+    try { history.replaceState(null, "", readUrl({ item_id: cur.itemId })); } catch (e) {}
+    updateNav();
+  }
+  updateProgress();
+  positionSideControls();
+}
+
+/* ---------------- 段评抽屉 ---------------- */
+let curPara = 0, curSort = 1, curCursor = "", curHasMore = false, curTotal = 0;
+let curParaText = ""; // 当前打开的段评所属段落的原文（发回复时当 para_content 传给官方）
+let curCommentChapter = itemId; // 当前打开的段评属于哪一章（滚动翻页时一页里可能有多章）
+function openDrawer(maskId, drawerId) {
+  const mask = document.getElementById(maskId);
+  const drawer = document.getElementById(drawerId);
+  // 如果正播着关闭动画（马上又点开），先取消关闭
+  drawer.classList.remove("closing");
+  mask.classList.remove("closing");
+  mask.hidden = false;
+  drawer.hidden = false;
+}
+function closeDrawers() {
+  const drawer = document.getElementById("catalogDrawer");
+  const mask = document.getElementById("catalogMask");
+  if (drawer.hidden) return; // 已经关了
+  // 先播退出动画（淡出 + 缩小/滑出），播完再真正隐藏
+  drawer.classList.add("closing");
+  mask.classList.add("closing");
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    // 如果中途又打开了（closing 被 openDrawer 拿掉），就别隐藏
+    if (!drawer.classList.contains("closing")) return;
+    drawer.hidden = true;
+    mask.hidden = true;
+    drawer.classList.remove("closing");
+    mask.classList.remove("closing");
+  };
+  drawer.addEventListener("animationend", finish, { once: true });
+  setTimeout(finish, 220); // 兜底：动画事件没触发时也隐藏
+}
+function closeComments() {
+  const drawer = document.getElementById("commentDrawer");
+  const mask = document.getElementById("commentMask");
+  if (drawer.hidden) return; // 已经关了
+  // 先播退出动画（淡出 + 滑出），播完再真正隐藏
+  drawer.classList.add("closing");
+  mask.classList.add("closing");
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    // 如果中途又打开了（closing 被 openComments 拿掉），就别隐藏
+    if (!drawer.classList.contains("closing")) return;
+    drawer.hidden = true;
+    mask.hidden = true;
+    drawer.classList.remove("closing");
+    mask.classList.remove("closing");
+    document.body.classList.remove("comments-open");
+    document.querySelectorAll(".reader .para.para-active").forEach(p => p.classList.remove("para-active"));
+    positionSideControls();
+  };
+  drawer.addEventListener("animationend", finish, { once: true });
+  setTimeout(finish, 220); // 兜底：动画事件没触发时也隐藏
+}
+document.getElementById("commentMask").onclick = closeComments;
+document.getElementById("catalogMask").onclick = closeDrawers;
+document.getElementById("commentClose").onclick = closeComments;
+document.getElementById("catalogClose").onclick = closeDrawers;
+
+async function openComments(para, total, chapterItemId) {
+  curPara = para; curSort = 1; curCursor = ""; curTotal = total || 0;
+  curCommentChapter = chapterItemId || itemId;
+  // 高亮被点开的那段（起点式：浅底 + 虚线下划线）；一页多章时只在该章的块里找
+  document.querySelectorAll(".reader .para.para-active").forEach(p => p.classList.remove("para-active"));
+  const blockEl = document.querySelector('.chapter-block[data-item-id="' + curCommentChapter + '"]');
+  const paraEl = blockEl ? blockEl.querySelector('.para[data-idx="' + para + '"]') : null;
+  if (paraEl) paraEl.classList.add("para-active");
+  document.getElementById("commentTitle").textContent = "评论 " + (curTotal || 0) + "条";
+  curParaText = paraFullText(paraEl); // 发评论/回复用的段落原文（去掉气泡按钮后的整段文字）
+  document.body.classList.add("comments-open");
+  openDrawer("commentMask", "commentDrawer");
+  // 面板显示出来以后再定位工具栏（这时才能量到面板的右缘）
+  positionSideControls();
+  await loadComments(true);
+}
+/* 段落原文：克隆节点、去掉段评气泡按钮后取整段文字（发评论/回复时当 para_content 用） */
+function paraFullText(paraEl) {
+  if (!paraEl) return "";
+  const c = paraEl.cloneNode(true);
+  const b = c.querySelector(".bubble");
+  if (b) b.remove();
+  return c.textContent.trim();
+}
+
+/* 起点式评论：左边圆形头像一列，右边名字/正文/meta 一列；
+   meta 行是“时间  回复”，点赞数贴在 meta 行最右；下面是“展示N条回复 ⌄”。 */
+function commentHtml(c) {
+  return '<div class="comment" data-cid="' + esc(c.id) + '"><div class="c-avatar">' +
+    avatarHtml(c.user, c.avatar) + '</div><div class="c-body">' +
+    '<div class="c-head"><span class="uname">' + esc(c.user || "匿名") + "</span>" +
+    (c.is_author ? '<span class="tag">作者</span>' : "") +
+    (c.badge ? '<span class="tag tag-badge">' + esc(c.badge) + "</span>" : "") + "</div>" +
+    '<div class="ctext">' + esc(c.text) + "</div>" +
+    (c.image ? '<img class="c-img" src="' + esc(c.image) + '" alt="" loading="lazy">' : "") +
+    '<div class="c-meta"><span class="c-time">' + esc(fmtDateTime(c.time)) + "</span>" +
+    '<button class="reply-btn" data-cid="' + esc(c.id) + '" data-uid="' + esc(c.userid || "") +
+    '" data-uname="' + esc(c.user || "") + '">回复</button>' +
+    '<span class="c-like">👍 ' + (c.likes || 0) + "</span></div>" +
+    (c.replies
+      ? '<button class="replies-btn" data-cid="' + esc(c.id) + '" data-n="' + c.replies + '">展示 ' + c.replies + " 条回复 ⌄</button>"
+      : '<span class="no-replies">暂无回复</span>') +
+    '<div class="replies" hidden></div></div></div>';
+}
+
+/* 楼中楼里单条回复的 HTML（data-cid 是顶楼评论 id，data-rid 是这条回复自己的 id） */
+function replyHtml(r, cid) {
+  return '<div class="comment reply-item" data-rid="' + esc(r.id) + '"><div class="c-avatar">' +
+    avatarHtml(r.user, r.avatar) + '</div><div class="c-body">' +
+    '<div class="c-head"><span class="uname">' + esc(r.user || "匿名") + "</span>" +
+    (r.reply_to ? '<span class="reply-to">回复 ' + esc(r.reply_to) + "</span>" : "") +
+    (r.badge ? '<span class="tag tag-badge">' + esc(r.badge) + "</span>" : "") + "</div>" +
+    '<div class="ctext">' + esc(r.text) + "</div>" +
+    (r.image ? '<img class="c-img" src="' + esc(r.image) + '" alt="" loading="lazy">' : "") +
+    '<div class="c-meta"><span class="c-time">' + esc(fmtDateTime(r.time)) + "</span>" +
+    '<button class="reply-btn" data-cid="' + esc(cid) + '" data-uid="' + esc(r.userid || "") +
+    '" data-uname="' + esc(r.user || "") + '" data-rid="' + esc(r.id) + '">回复</button>' +
+    '<span class="c-like">👍 ' + (r.likes || 0) + "</span></div></div></div>";
+}
+
+function bindReplyBtns(root) {
+  root.querySelectorAll(".reply-btn").forEach(btn => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = "1";
+    btn.onclick = () => openReplyComposer(btn.closest(".comment"), {
+      cid: btn.dataset.cid, uid: btn.dataset.uid,
+      uname: btn.dataset.uname, rid: btn.dataset.rid || ""
+    });
+  });
+}
+
+async function loadComments(first) {
+  const body = document.getElementById("commentBody");
+  if (first) { body.innerHTML = '<div class="loading">加载段评中…</div>'; curCursor = ""; }
+  try {
+    const d = await api("/api/chapter/" + encodeURIComponent(bookId) + "/" + encodeURIComponent(curCommentChapter) +
+      "/comments?para=" + curPara + "&cursor=" + encodeURIComponent(curCursor) + "&sort=" + curSort);
+    curCursor = d.cursor; curHasMore = d.has_more;
+    if (first) {
+      body.innerHTML = d.comments.length ? "" : '<div class="empty">这段还没有段评。</div>';
+      if (d.total && !curTotal) {
+        document.getElementById("commentTitle").textContent = "评论 " + d.total + "条";
+      }
+    }
+    const more = document.getElementById("commentMore");
+    if (more) more.remove();
+    body.insertAdjacentHTML("beforeend", d.comments.map(commentHtml).join(""));
+    body.querySelectorAll(".replies-btn").forEach(btn => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.onclick = () => loadReplies(btn);
+    });
+    bindReplyBtns(body);
+    if (curHasMore) {
+      body.insertAdjacentHTML("beforeend", '<button id="commentMore" class="more-btn">加载更多段评</button>');
+      document.getElementById("commentMore").onclick = () => loadComments(false);
+    }
+  } catch (e) { if (first) showError(body, e); }
+}
+
+async function fetchReplies(cid) {
+  const d = await api("/api/comment/" + encodeURIComponent(cid) + "/replies");
+  return d.replies || [];
+}
+function renderReplies(box, cid, replies) {
+  box.innerHTML = replies.length ? replies.map(r => replyHtml(r, cid)).join("")
+    : '<div class="empty">暂无回复。</div>';
+  bindReplyBtns(box);
+}
+async function loadReplies(btn) {
+  const cid = btn.dataset.cid;
+  const box = btn.closest(".comment").querySelector(".replies");
+  if (!box.hidden && box.dataset.loaded) { box.hidden = true; btn.textContent = "展示 " + btn.dataset.n + " 条回复 ⌄"; return; }
+  box.hidden = false;
+  if (!box.dataset.loaded) {
+    box.innerHTML = '<div class="loading">加载回复中…</div>';
+    try {
+      const replies = await fetchReplies(cid);
+      box.dataset.loaded = "1";
+      renderReplies(box, cid, replies);
+    } catch (e) { box.innerHTML = '<div class="error">' + esc(e.message) + "</div>"; }
+  }
+  btn.textContent = "收起回复 ⌃";
+}
+/* 发完回复后刷新该楼的回复列表（直接重拉，不走缓存），并把回复数 +1；
+   原来是“暂无回复”的话，把占位换成回复数按钮。 */
+async function refreshReplies(cid) {
+  const commentEl = document.querySelector('#commentBody > .comment[data-cid="' + cid + '"]');
+  if (!commentEl) return;
+  const box = commentEl.querySelector(".replies");
+  box.hidden = false;
+  box.innerHTML = '<div class="loading">加载回复中…</div>';
+  try {
+    const replies = await fetchReplies(cid);
+    box.dataset.loaded = "1";
+    renderReplies(box, cid, replies);
+    let btn = commentEl.querySelector(".replies-btn");
+    if (!btn) {
+      const ph = commentEl.querySelector(".no-replies");
+      if (ph) {
+        btn = document.createElement("button");
+        btn.className = "replies-btn";
+        btn.dataset.cid = cid;
+        btn.dataset.n = "1";
+        btn.onclick = () => loadReplies(btn);
+        ph.replaceWith(btn);
+      }
+    } else {
+      btn.dataset.n = (parseInt(btn.dataset.n || "0", 10) || 0) + 1;
+    }
+    if (btn) btn.textContent = "收起回复 ⌃";
+  } catch (e) { box.innerHTML = '<div class="error">' + esc(e.message) + "</div>"; }
+}
+
+/* 在某条评论/回复下展开回复输入框（同时只开一个）。target：{cid, uid, uname, rid}，
+   rid 为空 = 直接回顶楼评论；非空 = 回楼中楼里的某条回复。 */
+function openReplyComposer(anchorCommentEl, target) {
+  document.querySelectorAll(".reply-composer").forEach(el => el.remove());
+  const box = document.createElement("div");
+  box.className = "reply-composer";
+  box.innerHTML = '<div class="reply-hint">回复 ' + esc(target.uname || "楼主") + '</div>' +
+    '<textarea rows="3" maxlength="500" placeholder="写下你的回复…"></textarea>' +
+    '<div class="reply-err" hidden></div>' +
+    '<div class="reply-actions"><button type="button" class="reply-cancel">取消</button>' +
+    '<button type="button" class="reply-send">发送</button></div>';
+  // 起点式评论是头像+正文两列，输入框挂在正文列里（占满正文宽度），别直接挂在 flex 行上
+  (anchorCommentEl.querySelector(".c-body") || anchorCommentEl).appendChild(box);
+  const ta = box.querySelector("textarea");
+  ta.focus();
+  box.querySelector(".reply-cancel").onclick = () => box.remove();
+  box.querySelector(".reply-send").onclick = () => sendReply(box, target);
+}
+async function sendReply(box, target) {
+  const ta = box.querySelector("textarea");
+  const err = box.querySelector(".reply-err");
+  const sendBtn = box.querySelector(".reply-send");
+  const text = ta.value.trim();
+  if (!text) { err.hidden = false; err.textContent = "请输入回复内容"; ta.focus(); return; }
+  sendBtn.disabled = true;
+  sendBtn.textContent = "发送中…";
+  err.hidden = true;
+  try {
+    await api("/api/comment/" + encodeURIComponent(target.cid) + "/reply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        book_id: bookId, item_id: curCommentChapter, para: curPara,
+        para_content: curParaText, text: text,
+        reply_to_userid: target.uid,
+        reply_to_replyid: target.rid || ""
+      })
+    });
+    box.remove();
+    await refreshReplies(target.cid);
+  } catch (e) {
+    err.hidden = false;
+    err.textContent = e.message || "发送失败，请重试";
+    sendBtn.disabled = false;
+    sendBtn.textContent = "发送";
+  }
+}
+
+/* ---------------- 发新段评（面板底部输入框） ----------------
+   注意：写接口目前不认网页 sessionid（有效文本会报 103006 未登录），
+   所以按钮现在会如实显示“未登录”；等鉴权路子通了这里不用改。 */
+async function sendComment() {
+  const input = document.getElementById("commentInput");
+  const err = document.getElementById("commentErr");
+  const sendBtn = document.getElementById("commentSend");
+  const text = (input.value || "").trim();
+  if (!text) { err.hidden = false; err.textContent = "请输入评论内容"; input.focus(); return; }
+  sendBtn.disabled = true;
+  sendBtn.textContent = "发送中…";
+  err.hidden = true;
+  try {
+    const data = await api("/api/comment/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        book_id: bookId, item_id: curCommentChapter, para: curPara,
+        para_content: curParaText, text: text
+      })
+    });
+    input.value = "";
+    // 新评论插到列表最前面，标题计数 +1
+    const body = document.getElementById("commentBody");
+    const empty = body.querySelector(".empty");
+    if (empty) empty.remove();
+    body.insertAdjacentHTML("afterbegin", commentHtml(data));
+    bindReplyBtns(body);
+    const title = document.getElementById("commentTitle");
+    const m = (title.textContent || "").match(/(\d+)/);
+    const n = (m ? parseInt(m[1], 10) : curTotal) + 1;
+    curTotal = n;
+    title.textContent = "评论 " + n + "条";
+    body.scrollTop = 0;
+  } catch (e) {
+    err.hidden = false;
+    err.textContent = e.message || "发送失败，请重试";
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = "发表评论";
+  }
+}
+document.getElementById("commentSend").onclick = sendComment;
+document.getElementById("commentInput").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { e.preventDefault(); sendComment(); }
+});
+
+/* ---------------- 目录（起点式居中面板）：目录 / 书签 两个 tab，倒序切换 ---------------- */
+let catalogTab = "toc";        // "toc" 目录 | "marks" 书签
+let catalogReversed = false;   // 倒序
+document.getElementById("catTabToc").onclick = () => { catalogTab = "toc"; syncCatalogTabs(); renderCatalogDrawer(); };
+document.getElementById("catTabMarks").onclick = () => { catalogTab = "marks"; syncCatalogTabs(); renderCatalogDrawer(); };
+function syncCatalogTabs() {
+  document.getElementById("catTabToc").classList.toggle("active", catalogTab === "toc");
+  document.getElementById("catTabMarks").classList.toggle("active", catalogTab === "marks");
+}
+document.getElementById("catalogOrder").onclick = () => {
+  catalogReversed = !catalogReversed;
+  document.getElementById("catalogOrder").textContent = catalogReversed ? "正序" : "倒序";
+  renderCatalogDrawer();
+};
+function renderCatalogDrawer() {
+  const body = document.getElementById("catalogBody");
+  const status = document.getElementById("catalogStatus");
+  const total = catalogData ? catalogData.total : 0;
+  const st = statusText(book && book.status);
+  status.textContent = st ? st + " · 共" + total + "章" : "共" + total + "章";
+  if (catalogTab === "marks") {
+    body.innerHTML = '<div class="marks-empty"><div class="marks-ico">🔖</div><p>本书暂无书签</p>' +
+      '<p class="hint">点击加入书签后，阅读进度可以在目录及书架中查看。</p></div>';
+    return;
+  }
+  if (!catalogData) { body.innerHTML = '<div class="empty">目录加载失败，请回书籍页查看。</div>'; return; }
+  // 扁平化：每章带卷名；倒序时整体反转（卷的顺序和卷内章节顺序都反过来）
+  let rows = [];
+  catalogData.volumes.forEach((v, i) => {
+    (v.chapters || []).forEach(c => rows.push({ vol: v.name || ("第 " + (i + 1) + " 卷"), volIdx: i, ch: c }));
+  });
+  if (catalogReversed) rows.reverse();
+  let html = "", curVol = null, n = 0;
+  rows.forEach((r, idx) => {
+    if (r.vol !== curVol) {
+      curVol = r.vol;
+      const count = (catalogData.volumes[r.volIdx].chapters || []).length;
+      html += '<div class="volume"><h3>' + esc(r.vol) + " · 共" + count + '章</h3><ul class="chapter-list">';
+    }
+    const c = r.ch;
+    const cur = String(c.item_id) === String(itemId);
+    html += '<li style="--i:' + Math.min(n++, 12) + '"><a href="/read.html?book_id=' + encodeURIComponent(bookId) +
+      "&item_id=" + encodeURIComponent(c.item_id) + '"' + (cur ? ' class="current"' : "") + ">" + esc(c.title) + "</a></li>";
+    const next = rows[idx + 1];
+    if (!next || next.vol !== curVol) html += "</ul></div>";
+  });
+  body.innerHTML = html || '<div class="empty">没有章节。</div>';
+  // 当前章滚到可视区中央、高亮
+  const curEl = body.querySelector(".chapter-list a.current");
+  if (curEl) {
+    requestAnimationFrame(() => {
+      curEl.scrollIntoView({ block: "center",
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
+  }
+}
+
+/* 键盘：←/→ 翻章；Tab/Shift+Tab 在段评打开时切段落；Esc 关最上层的面板。
+   输入框/文本框里不劫持；面板/弹窗打开时不翻章（Esc 除外）。 */
+function closeTopmost() {
+  const fb = document.getElementById("feedbackModal");
+  if (!fb.hidden) { closeFeedback(); return; }
+  const gd = document.getElementById("guideModal");
+  if (!gd.hidden) { closeGuide(); return; }
+  const pm = document.getElementById("progModal");
+  if (!pm.hidden) { document.getElementById("progModalStay").click(); return; }
+  if (settingsPanel.hidden === false) { closeSettingsPanel(); return; }
+  if (!document.getElementById("catalogDrawer").hidden) { closeDrawers(); return; }
+  if (!document.getElementById("commentDrawer").hidden) { closeComments(); return; }
+}
+/* 段评打开时 Tab 切到下一段有段评的段落，Shift+Tab 切回上一段（循环） */
+function cycleComments(dir) {
+  const st = statsByChapter[curCommentChapter];
+  if (!st) return;
+  const paras = Object.keys(st).map(Number).filter(n => st[n] > 0).sort((a, b) => a - b);
+  if (paras.length < 2) return;
+  let i = paras.indexOf(curPara);
+  if (i < 0) i = dir > 0 ? -1 : 0;
+  const next = paras[(i + dir + paras.length) % paras.length];
+  openComments(next, st[next], curCommentChapter);
+}
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { closeTopmost(); return; }
+  const tag = e.target && e.target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+  if (e.key === "Tab" && !document.getElementById("commentDrawer").hidden) {
+    e.preventDefault();
+    cycleComments(e.shiftKey ? -1 : 1);
+    return;
+  }
+  if (settingsPanel.hidden === false) return;
+  if (!document.getElementById("catalogDrawer").hidden) return;
+  if (!document.getElementById("commentDrawer").hidden) return;
+  if (!document.getElementById("guideModal").hidden) return;
+  if (!document.getElementById("feedbackModal").hidden) return;
+  if (!document.getElementById("progModal").hidden) return;
+  if (e.key === "ArrowLeft") goChapter(-1);
+  if (e.key === "ArrowRight") goChapter(1);
+  // ↑/↓、Home/End、PageUp/PageDown 是浏览器原生的滚动/翻页，不劫持
+});
+
+/* 右侧控件组贴着正文/段评区（不是贴着屏幕边框）：按正文列或段评面板的右缘算 right；
+   工具栏点开的设置面板相对工具栏浮现（贴在工具栏左侧）；目录是居中大面板，不贴工具栏 */
+function positionSideControls() {
+  const cluster = document.getElementById("sideCluster");
+  const vw = window.innerWidth;
+  if (vw < 1181) {
+    cluster.style.right = "";
+    cluster.style.display = "";
+    return;
+  }
+  cluster.style.display = "";
+  const panelOpen = !document.getElementById("commentDrawer").hidden;
+  if (panelOpen) {
+    // 段评打开时工具栏留在最右侧，但离屏边 24px（不贴边），面板在它左边（right:108px），
+    // 两边隔 16px 不重叠，工具栏一直可见、不被盖住。
+    cluster.style.right = "24px";
+    return;
+  }
+  const anchor = document.querySelector(".reader-col");
+  if (!anchor) return;
+  const r = anchor.getBoundingClientRect();
+  const clusterRight = Math.max(8, vw - (r.right + 32 + 68));
+  cluster.style.right = clusterRight + "px";
+}
+
+/* 工具栏二级菜单（设置）相对按钮浮现：面板右缘贴在按钮左侧 16px 处，
+   纵向以按钮中心为准，上下各留 16px 不出屏；太宽就贴左、至少留 16px。
+   只在宽屏用（窄屏是底部抽屉，不走这里）。目录是居中大面板，不走这里。
+   调用时面板必须已经可见（先去掉 hidden 再量 offsetWidth/offsetHeight）。 */
+let lastSettingsAnchor = null;
+function positionPanelByAnchor(panel, anchorBtn) {
+  if (window.innerWidth < 1181 || !anchorBtn || !panel) return;
+  const r = anchorBtn.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const pw = panel.offsetWidth, ph = panel.offsetHeight;
+  let left = r.left - 16 - pw;
+  left = Math.max(16, left);
+  let top = r.top + r.height / 2 - ph / 2;
+  top = Math.max(16, Math.min(top, vh - ph - 16));
+  panel.style.left = left + "px";
+  panel.style.top = top + "px";
+  panel.style.right = "auto";
+  panel.style.bottom = "auto";
+  panel.style.transform = "none";
+}
+
+/* 窄屏底部滑杆同步（页顶进度条已按起点去掉） */
+function updateProgress() {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const y = window.scrollY || 0;
+  const frac = max > 0 ? Math.min(1, y / max) : 0;
+  const ms = document.getElementById("mSlider");
+  if (ms && document.activeElement !== ms) ms.value = Math.round(frac * 100);
+}
+window.addEventListener("resize", () => {
+  updateProgress();
+  positionSideControls();
+  updateChrome();
+  // 自动宽度跟屏幕走：窗口变了就重新算
+  if (settings.width === "auto") applySettings();
+  // 开着的设置面板跟着按钮走（窗口变了按钮位置也变了，重新贴一次）
+  if (settingsPanel.hidden === false && lastSettingsAnchor) positionPanelByAnchor(settingsPanel, lastSettingsAnchor);
+});
+
+/* 首栏：只在滑到顶时出现。其他时候上滑也不出现（以前是上滑就出现）。
+   宽屏用 topbar-hidden；窄屏用 chrome-hidden（首栏+底部栏一起，点正文中间呼出/收起）。 */
+function updateChrome() {
+  const y = window.scrollY || 0;
+  if (window.innerWidth <= 1180) {
+    if (y <= 8) summoned = false; // 回到顶就收起呼出状态，首栏按到顶显示
+    document.body.classList.toggle("chrome-hidden", !(y <= 8 || summoned));
+    document.body.classList.remove("topbar-hidden");
+  } else {
+    document.body.classList.toggle("topbar-hidden", y > 8);
+    document.body.classList.remove("chrome-hidden");
+    // 回到顶部按钮：宽屏、滚下去才出现
+    const top = document.getElementById("toolTop");
+    if (top) top.hidden = y <= 600;
+  }
+}
+let scrollTicking = false;
+function onReaderScroll() {
+  if (scrollTicking) return;
+  scrollTicking = true;
+  requestAnimationFrame(() => {
+    updateChrome();
+    updateProgress();
+    saveReadPos();
+    syncProgressThrottled();
+    if ((settings.pageMode || "chapter") === "scroll") {
+      updateCurrentChapter();
+      maybeAppendNext();
+    }
+    scrollTicking = false;
+  });
+}
+window.addEventListener("scroll", onReaderScroll, { passive: true });
+window.addEventListener("pagehide", () => { saveReadPos(); syncProgressToServer(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { saveReadPos(); syncProgressToServer(); }
+  else { refreshOfficialOnVisible(); }
+});
+/* 页面重新可见时（比如从手机切回网页），重新拉一次官方进度再比对：
+   手机 App 刷新书架时会把自己本地的旧进度推上服务端，盖掉网页的新进度
+   （实测：网页 15 章 0 段被手机推上来的 14 章 140 段盖掉过）。如果发现
+   服务端比网页落后（官方章比当前章旧），立刻把网页的进度写回去，让网页
+   的新进度重新成为准的；同时把 officialProg 更新成最新的，否则之后
+   比对、弹窗用的还是页面刚打开时的旧值。 */
+async function refreshOfficialOnVisible() {
+  if (!bookId || !curItemId) return;
+  if (!catalogFlat || !catalogFlat.length) return;
+  try {
+    const prog = await api("/api/shelf/" + encodeURIComponent(bookId) + "/progress");
+    if (!prog || !prog.item_id) return;
+    const curIdx = catalogFlat.findIndex(c => String(c.item_id) === String(curItemId));
+    const offIdx = catalogFlat.findIndex(c => String(c.item_id) === String(prog.item_id));
+    const serverBehind = curIdx >= 0 && offIdx >= 0 && offIdx < curIdx;
+    officialProg = {
+      item_id: prog.item_id,
+      item_title: prog.item_title || "",
+      read_progress: prog.read_progress || 0,
+      read_timestamp: prog.read_timestamp || 0,
+    };
+    if (serverBehind) syncProgressToServer();
+  } catch (e) {}
+}
+/* 定时同步：不用退出、不用滚动，打开阅读页就每 30 秒自动写回一次官方。
+   这样在网页上看着、想拿手机接着读时，手机 App 上最多只差 30 秒的进度，
+   不用等退出。页面切到后台时不写（切后台那一下 visibilitychange 已写过）。 */
+setInterval(() => { if (!document.hidden) syncProgressToServer(); }, 30000);
+/* 手动同步按钮：想立刻换手机读就点一下，马上写回官方并给个反馈。
+   在底部导航（#syncBtn2），章末三段导航条下面。 */
+(function () {
+  const wire = (btn, doneText) => {
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      syncProgressToServer(true);  // 手动点同步：强制写回当前章，即使是回看旧章
+      const old = btn.innerHTML;
+      if (doneText) { btn.innerHTML = doneText; }
+      else { btn.textContent = "已同步 ✓"; }
+      btn.disabled = true;
+      setTimeout(() => { btn.innerHTML = old; btn.disabled = false; }, 2000);
+    });
+  };
+  wire(document.getElementById("syncBtn2"), null);
+  // 工具栏同步按钮（#toolSync）：和底部导航的同步按钮同一个动作；
+  // 工具栏按钮带图标，只改下面 .t-txt 的字，不动 SVG。
+  const toolSyncBtn = document.getElementById("toolSync");
+  if (toolSyncBtn) {
+    toolSyncBtn.addEventListener("click", () => {
+      syncProgressToServer(true);
+      const txt = toolSyncBtn.querySelector(".t-txt");
+      if (!txt) return;
+      const old = txt.textContent;
+      txt.textContent = "已同步";
+      toolSyncBtn.disabled = true;
+      setTimeout(() => { txt.textContent = old; toolSyncBtn.disabled = false; }, 2000);
+    });
+  }
+  // 工具栏回书架按钮（#toolHome）：回首页书架。
+  const toolHomeBtn = document.getElementById("toolHome");
+  if (toolHomeBtn) toolHomeBtn.addEventListener("click", () => { location.href = "/"; });
+})();
+
+loadAll();
+</script>
+</body>
+</html>

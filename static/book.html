@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>书籍详情 · 番茄小说</title>
+<link rel="icon" href="/favicon.png">
+<link rel="stylesheet" href="/style.css?v=21">
+<script>
+// 未登录时跳回首页扫码墙（只有登录才能用）
+fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
+  if (!d.data || !d.data.logged_in) location.replace("/");
+}).catch(function () {});
+</script>
+</head>
+<body data-theme="white">
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="/"><img class="brand-icon" src="/favicon.png" alt="">番茄小说</a>
+    <span class="spacer"></span>
+  </div>
+</header>
+<main class="wrap">
+  <div id="head"><div class="loading">加载中…</div></div>
+  <div class="tabs">
+    <button id="tabCatalog" class="active">目录</button>
+    <button id="tabReviews">书评</button>
+  </div>
+  <div id="catalogPane"></div>
+  <div id="reviewsPane" hidden></div>
+</main>
+<script src="/app.js?v=4"></script>
+<script>
+const bookId = qs("book_id");
+let book = null, inShelf = false, catalog = null, reviewPage = 1, reviewHasMore = false;
+
+async function loadHead() {
+  try {
+    book = await api("/api/book/" + encodeURIComponent(bookId));
+    document.title = book.title + " · 番茄小说";
+    const shelf = await api("/api/shelf");
+    inShelf = (shelf.items || []).some(it => String(it.book_id) === String(bookId));
+    renderHead();
+  } catch (e) { showError(document.getElementById("head"), e); }
+}
+
+function renderHead() {
+  const score = book.average_score
+    ? "评分 " + esc(book.average_score) + "（" + (book.score_count || 0) + " 人评）"
+    : "暂无评分";
+  document.getElementById("head").innerHTML =
+    '<div class="book-head">' +
+    (book.cover ? '<img src="' + esc(book.cover) + '" alt="">' : "") +
+    '<div style="min-width:0"><div class="title">' + esc(book.title) + "</div>" +
+    '<div class="meta">' + esc(book.author || "") +
+    (book.categories && book.categories.length ? " · " + esc(book.categories.join(" / ")) : "") +
+    "<br>" + esc(score) +
+    (book.read_count ? " · " + esc(book.read_count) + " 人在读" : "") +
+    (book.last_chapter ? "<br>更新至：" + esc(book.last_chapter) : "") + "</div>" +
+    '<div class="abs">' + esc(book.abstract || "") + "</div>" +
+    '<div class="book-actions">' +
+    '<button class="btn primary" id="readBtn">开始阅读</button>' +
+    '<button class="btn" id="shelfBtn">' + (inShelf ? "已在书架 · 点击移出" : "＋ 加入书架") + "</button>" +
+    "</div></div></div>";
+  document.getElementById("readBtn").onclick = async () => {
+    const cat = await ensureCatalog();
+    const first = cat.volumes && cat.volumes[0] && cat.volumes[0].chapters[0];
+    const shelf = await api("/api/shelf");
+    const mine = (shelf.items || []).find(it => String(it.book_id) === String(bookId));
+    const target = (mine && mine.last_item_id) ? mine.last_item_id : (first && first.item_id);
+    if (target) location.href = "/read.html?book_id=" + encodeURIComponent(bookId) + "&item_id=" + encodeURIComponent(target);
+  };
+  document.getElementById("shelfBtn").onclick = async () => {
+    if (inShelf) {
+      await fetch("/api/shelf/" + encodeURIComponent(bookId), { method: "DELETE" });
+      inShelf = false;
+    } else {
+      await api("/api/shelf", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ book_id: bookId, title: book.title, author: book.author, cover: book.cover }) });
+      inShelf = true;
+    }
+    renderHead();
+  };
+}
+
+async function ensureCatalog() {
+  if (!catalog) catalog = await api("/api/book/" + encodeURIComponent(bookId) + "/catalog");
+  return catalog;
+}
+
+async function loadCatalog() {
+  const pane = document.getElementById("catalogPane");
+  try {
+    const cat = await ensureCatalog();
+    if (!cat.volumes.length) { pane.innerHTML = '<div class="empty">暂无目录。</div>'; return; }
+    pane.innerHTML = "<p class='hint'>共 " + cat.total + " 章，点击章节开始阅读。</p>" + cat.volumes.map((v, i) =>
+      '<div class="volume"><h3 data-vi="' + i + '">▸ ' + esc(v.name || ("第 " + (i + 1) + " 卷")) +
+      "（" + v.chapters.length + " 章）</h3>" +
+      '<ul class="chapter-list" id="vol-' + i + '" hidden>' +
+      v.chapters.map(c => '<li><a href="/read.html?book_id=' + encodeURIComponent(bookId) +
+        "&item_id=" + encodeURIComponent(c.item_id) + '">' + esc(c.title) + "</a></li>").join("") +
+      "</ul></div>").join("");
+    pane.querySelectorAll(".volume h3").forEach(h => {
+      h.onclick = () => {
+        const ul = document.getElementById("vol-" + h.dataset.vi);
+        const open = ul.hidden;
+        ul.hidden = !open;
+        h.textContent = (open ? "▾ " : "▸ ") + h.textContent.slice(2);
+      };
+    });
+    // 默认展开第一卷
+    const first = pane.querySelector(".volume h3");
+    if (first) first.onclick();
+  } catch (e) { showError(pane, e); }
+}
+
+function stars(n) {
+  n = Math.round(Number(n) || 0);
+  return "★".repeat(Math.max(0, Math.min(5, n))) + "☆".repeat(Math.max(0, 5 - Math.min(5, n)));
+}
+
+async function loadReviews(page) {
+  const pane = document.getElementById("reviewsPane");
+  if (page === 1) pane.innerHTML = '<div class="loading">加载书评中…</div>';
+  try {
+    const d = await api("/api/book/" + encodeURIComponent(bookId) + "/reviews?page=" + page);
+    reviewHasMore = d.has_more; reviewPage = page;
+    if (page === 1) pane.innerHTML = d.total ? "<p class='hint'>共 " + d.total + " 条书评</p>" : '<div class="empty">这本书还没有书评。</div>';
+    const more = document.getElementById("reviewMore");
+    if (more) more.remove();
+    pane.insertAdjacentHTML("beforeend", d.reviews.map(r =>
+      '<div class="review"><div class="rhead">' + avatarHtml(r.user, r.avatar) +
+      "<span>" + esc(r.user || "匿名") + "</span>" +
+      (r.score != null ? '<span class="stars">' + stars(r.score) + "</span>" : "") +
+      '<span style="margin-left:auto">' + esc(fmtTime(r.time)) + "</span></div>" +
+      '<div class="rtext">' + esc(r.text) + "</div>" +
+      '<div class="rfoot">👍 ' + (r.likes || 0) + " · 💬 " + (r.replies || 0) + " 条回复</div></div>").join(""));
+    if (reviewHasMore) {
+      pane.insertAdjacentHTML("beforeend", '<button id="reviewMore" class="more-btn">加载更多书评</button>');
+      document.getElementById("reviewMore").onclick = () => loadReviews(reviewPage + 1);
+    }
+  } catch (e) { if (page === 1) showError(pane, e); }
+}
+
+document.getElementById("tabCatalog").onclick = () => {
+  document.getElementById("tabCatalog").classList.add("active");
+  document.getElementById("tabReviews").classList.remove("active");
+  document.getElementById("catalogPane").hidden = false;
+  document.getElementById("reviewsPane").hidden = true;
+};
+document.getElementById("tabReviews").onclick = () => {
+  document.getElementById("tabReviews").classList.add("active");
+  document.getElementById("tabCatalog").classList.remove("active");
+  document.getElementById("catalogPane").hidden = true;
+  document.getElementById("reviewsPane").hidden = false;
+  if (reviewPage === 1 && !document.querySelector("#reviewsPane .review")) loadReviews(1);
+};
+
+if (!bookId) {
+  document.getElementById("head").innerHTML = '<div class="error">缺少 book_id，请从搜索页进入。</div>';
+} else {
+  loadHead();
+  loadCatalog();
+}
+</script>
+</body>
+</html>
