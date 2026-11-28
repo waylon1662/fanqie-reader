@@ -143,6 +143,67 @@ def _avatar_allowed(url):
     return url
 
 
+# ---- 封面代理（/api/cover）----
+# 书封面直连番茄 CDN（byteimg.com）一次要 1-2 秒，书架 10 本封面全灰占位。
+# 代理拉下来落盘缓存（cover-cache/，按 URL 哈希），浏览器再配长缓存，
+# 重复打开直接读盘/读浏览器缓存，不用再等 CDN。封面是 JPEG/PNG，不用转格式。
+COVER_CACHE_DIR = os.path.join(BASE_DIR, "cover-cache")
+COVER_MAX_BYTES = 2 * 1024 * 1024
+_COVER_EXT = {"image/jpeg": ".jpg", "image/png": ".png",
+              "image/webp": ".webp", "image/gif": ".gif"}
+
+
+def _cover_fetch(url):
+    """拉一张封面。返回 (bytes, content_type)，失败返回 None。
+    按 URL 哈希落盘缓存，命中直接读盘。
+    注意：封面 URL 是带签名的（?x-expires=…&x-signature=…），签名每次拉书架
+    都会变，但图片本身不变；所以缓存键只用 URL 的 path（不含 query），
+    否则同一张封面每次签名一变就缓存失效。取图时仍用完整签名 URL。"""
+    try:
+        os.makedirs(COVER_CACHE_DIR, exist_ok=True)
+    except OSError:
+        return None
+    try:
+        cache_key_src = urlparse(url).path or url
+    except Exception:
+        cache_key_src = url
+    key = hashlib.sha1(cache_key_src.encode("utf-8")).hexdigest()
+    for ctype, ext in _COVER_EXT.items():
+        p = os.path.join(COVER_CACHE_DIR, key + ext)
+        if os.path.exists(p):
+            try:
+                with open(p, "rb") as f:
+                    return f.read(), ctype
+            except OSError:
+                pass
+    try:
+        r = requests.get(url, timeout=12, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                          "AppleWebKit/537.36 (KHTML, like Gecko) "
+                          "Chrome/120.0 Safari/537.36",
+            "Referer": "https://www.fanqie.com/",
+        })
+        if r.status_code != 200:
+            return None
+        data = r.content
+        if not data or len(data) > COVER_MAX_BYTES:
+            return None
+        ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+        ext = _COVER_EXT.get(ctype)
+        if not ext:
+            return None
+        try:
+            tmp = os.path.join(COVER_CACHE_DIR, key + ext + ".tmp")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(COVER_CACHE_DIR, key + ext))
+        except OSError:
+            pass
+        return data, ctype
+    except Exception:
+        return None
+
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -350,6 +411,27 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return 200
 
+        if path == "/api/cover":
+            # ?u=<封面原 URL>：只代理番茄/字节图片域名，落盘缓存后返回。
+            # 失败时回 502，前端 onerror 会隐藏图片（不破图）。
+            raw = (q.get("u") or [""])[0].strip()
+            url = _avatar_allowed(raw) if raw else None
+            if not url:
+                self._send_json({"ok": False, "error": "封面地址不合法"}, 400)
+                return 400
+            got = _cover_fetch(url)
+            if not got:
+                self._send_json({"ok": False, "error": "封面拉取失败"}, 502)
+                return 502
+            body, ctype = got
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return 200
+
         if path == "/api/auth/status":
             self._send_json({"ok": True, "data": fanqie.check_login()})
             return 200
@@ -500,6 +582,14 @@ class Handler(BaseHTTPRequestHandler):
             if remote_skipped:
                 resp["remote_skipped"] = True
             self._send_json(resp)
+            return 200
+
+        # 点开一本书开始读：只记 opened.json（书架实时排序用），不碰官方进度、
+        # 不改书架归属。轻量接口，不读 body、不调官方，失败也不影响阅读。
+        if len(parts) == 4 and parts[0] == "api" and parts[1] == "shelf" \
+                and parts[3] == "opened":
+            entry = fanqie.shelf_opened(parts[2])
+            self._send_json({"ok": True, "data": bool(entry)})
             return 200
 
         if len(parts) == 3 and parts[0] == "api" and parts[1] == "comment" \

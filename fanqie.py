@@ -802,6 +802,41 @@ def shelf_progress(book_id, item_id, item_title=""):
     return None
 
 
+# 点开记录：book_id -> 最后一次点开时间（秒）。单独存一个文件，不放书架文件里，
+# 因为账号书架的书可能不在本地书架里（9/10 本都是），而点开也要能记、能排序。
+OPENED_FILE = os.path.join(BASE_DIR, "opened.json")
+
+
+def _load_opened():
+    try:
+        with open(OPENED_FILE) as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            return d
+    except Exception:
+        pass
+    return {}
+
+
+def _save_opened(d):
+    try:
+        tmp = OPENED_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(d, f)
+        os.replace(tmp, OPENED_FILE)
+    except Exception:
+        pass
+
+
+def shelf_opened(book_id):
+    """点开一本书开始读：记 opened.json（供书架“最近打开”排序用）。
+    不碰官方进度，也不改书架归属（账号/本地 badge 不变）。"""
+    d = _load_opened()
+    d[str(book_id)] = int(time.time())
+    _save_opened(d)
+    return True
+
+
 # ---------------------------------------------------------------- 账号登录 + 远程书架
 class NotLoggedIn(RuntimeError):
     """未登录账号（sessionid 缺失或过期）。"""
@@ -1387,26 +1422,48 @@ def remote_update(book_id, group_name):
 def merged_shelf():
     """本地书架 + 账号书架合并。返回 {logged_in, name, items, remote_error?}。
     items 每项沿用本地字段 + source（account/local/both）+ group_name。
-    未登录时只返回本地书架；远程拉取失败（非登录原因）时同样降级并附 remote_error。"""
+    未登录时只返回本地书架；远程拉取失败（非登录原因）时同样降级并附 remote_error。
+    每项还带 order（当前章节号）、serial_count（总章节数）、has_read（点进去
+    读过）、has_update（读过且不在最新章节）、unread_count（未读章节数）、
+    last_opened_at（最后一次点开时间，见 opened.json）；items 按“有更新 >
+    读过 > 最近打开/阅读 > 最近加入”排好序（实时：点开一本就立刻排到同组最前）。"""
     local = load_shelf()
     local_by_id = {str(it.get("book_id")): it for it in local}
 
+    def _shelf_sort_key(it):
+        # 有更新的在前，其次点进去读过的，再按最近一次打开/阅读、加入时间。
+        # 最近一次 = max(最后阅读时间, 最后点开时间)：手机上读了会推上去，
+        # 网页上点开也会立刻推上去（实时排序）。
+        recency = max(it.get("last_read_at") or 0, it.get("last_opened_at") or 0)
+        return (0 if it.get("has_update") else 1,
+                0 if it.get("has_read") else 1,
+                -recency,
+                -(it.get("added_at") or 0))
+
+    opened = _load_opened()
+
     def _local_only(logged_in, name, remote_error=None):
-        out = {"logged_in": logged_in, "name": name,
-               "items": [dict(it, source="local", group_name="") for it in local]}
+        items = [dict(it, source="local", group_name="",
+                      order=0, serial_count=0,
+                      has_read=bool(it.get("last_item_id")),
+                      has_update=False, unread_count=0,
+                      last_opened_at=opened.get(str(it.get("book_id")), 0) or 0)
+                 for it in local]
+        items.sort(key=_shelf_sort_key)
+        out = {"logged_in": logged_in, "name": name, "items": items}
         if remote_error:
             out["remote_error"] = remote_error
         return out
 
-    try:
-        login = check_login()
-    except UpstreamError as e:
-        # 探针失败（网络等）不等于未登录：降级为本地书架 + remote_error
-        return _local_only(True, load_session().get("name", ""), str(e))
-    if not login.get("logged_in"):
+    # 登录态不再单独探针：check_login() 要多打一次 /api/user/info/v2（约 0.7s），
+    # 而书架列表/进度接口本身就会在登录失效时报 NotLoggedIn，直接用它们探活。
+    # 名字从本地 session.json 取（登录时已存），不走接口。未登录（无 sessionid）
+    # 直接返回本地书架。
+    _sess = load_session()
+    if not _sess.get("sessionid"):
         return _local_only(False, "")
+    name = _sess.get("name", "")
 
-    name = login.get("name", "")
     try:
         # 书架列表和阅读进度是两个独立的官方接口，串行要等两次往返（各约 0.6-0.7s）。
         # 用 ThreadPoolExecutor 并行拉：GIL 在 socket 等待时会释放，I/O 密集任务
@@ -1429,11 +1486,27 @@ def merged_shelf():
         if isinstance(p, dict) and p.get("book_id"):
             prog_by_id[str(p["book_id"])] = p
 
+    def _to_sec(v):
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            return 0
+        return v // 1000 if v > 10 ** 12 else v
+
     books_for_detail = []
     for rb in remote_list:
         if isinstance(rb, dict) and rb.get("book_id"):
             bid = str(rb["book_id"])
-            item_id = str((prog_by_id.get(bid) or {}).get("item_id") or "")
+            # 当前章节取“较新的那份进度”：远程是官方进度（手机上读了会更新），
+            # 本地是网页上点开/翻章时 shelf_progress 写的时间。谁新用谁——
+            # 不然网页上往回翻到 16 章，官方还停在 17 章（往回不同步是故意的，
+            # 免得把手机的阅读位置推回去），书架就会一直显示 17 章（2026-11-28 实测）。
+            remote_item = str((prog_by_id.get(bid) or {}).get("item_id") or "")
+            remote_ts = _to_sec((prog_by_id.get(bid) or {}).get("read_timestamp"))
+            loc0 = local_by_id.get(bid)
+            local_item = str((loc0 or {}).get("last_item_id") or "")
+            local_ts = (loc0.get("last_read_at") if loc0 else 0) or 0
+            item_id = local_item if (local_item and local_ts > remote_ts) else remote_item
             books_for_detail.append({"book_id": bid, "item_id": item_id})
     details = {}
     if books_for_detail:
@@ -1446,13 +1519,6 @@ def merged_shelf():
         except UpstreamError as e:
             return _local_only(True, name, str(e))
 
-    def _to_sec(v):
-        try:
-            v = int(v)
-        except (TypeError, ValueError):
-            return 0
-        return v // 1000 if v > 10 ** 12 else v
-
     items = []
     seen = set()
     for rb in remote_list:
@@ -1462,15 +1528,45 @@ def merged_shelf():
         det = details.get(bid) or {}
         prog = prog_by_id.get(bid) or {}
         loc = local_by_id.get(bid)
+        # 当前章节 = 详情（已按较新的那份进度去拉）→ 远程 → 本地。
+        # 详情就是按 effective item_id 拉的，所以 det.item_id 已经是较新的那章。
         last_item_id = str(det.get("item_id") or prog.get("item_id") or "")
         last_item_title = det.get("item_show_title") or ""
         if not last_item_id and loc:
             last_item_id = str(loc.get("last_item_id") or "")
             last_item_title = loc.get("last_item_title") or last_item_title
-        last_read_at = _to_sec(prog.get("read_timestamp")) or \
-            (loc.get("last_read_at") if loc else 0) or 0
+        # 本地比远程新（网页上刚翻过章）时，章节和标题以本地为准——
+        # 详情虽然是按本地章拉的，但标题仍可能取自远程，统一用本地的。
+        _remote_ts = _to_sec(prog.get("read_timestamp"))
+        _local_ts = (loc.get("last_read_at") if loc else 0) or 0
+        if loc and loc.get("last_item_id") and _local_ts > _remote_ts:
+            last_item_id = str(loc.get("last_item_id"))
+            last_item_title = loc.get("last_item_title") or last_item_title
+        # 最后阅读时间取远程和本地较新的那个：远程是官方进度的时间（手机上读了
+        # 会更新），本地是网页上点开/翻章时 shelf_progress 写的时间。取 max，
+        # 所以网页上点开一本就会立刻变成“最近读过”，回书架就排到同组最前（实时排序）。
+        # 之前这里是“远程优先、本地只当兜底”，导致本地刚点开的时间被旧的远程时间盖住，
+        # 点开的书排不上去（2026-11-28 实测）。
+        last_read_at = max(_to_sec(prog.get("read_timestamp")),
+                           (loc.get("last_read_at") if loc else 0) or 0)
         added_at = (loc.get("added_at") if loc and loc.get("added_at")
                     else _to_sec(rb.get("add_shelf_time")))
+        # 有更新 = 读过，且当前章节不是最新章节（拿章节 id 比，不用章号）。
+        order = int(det.get("order") or 0)
+        serial_count = int(det.get("serial_count") or 0)
+        last_chapter_id = str(det.get("last_chapter_item_id") or "")
+        # 注意：det.item_id 在没进度时会默认回第一章，不能拿它当“读过”的证据；
+        # “读过”只认远程进度或本地进度的 last_item_id。
+        has_read = bool(prog.get("item_id")
+                        or (loc and loc.get("last_item_id")))
+        has_update = bool(has_read and last_chapter_id
+                          and last_item_id != last_chapter_id)
+        # 未读章节数：只有详情是按用户当前章节拉的（det.item_id == last_item_id），
+        # order 才是用户所在章号，serial_count - order 才准；否则不显示数字。
+        unread_count = 0
+        if has_update and order > 0 and serial_count > order \
+                and str(det.get("item_id") or "") == last_item_id:
+            unread_count = serial_count - order
         items.append({
             "book_id": bid,
             "title": det.get("book_name") or (loc.get("title") if loc else "") or "",
@@ -1480,15 +1576,26 @@ def merged_shelf():
             "last_item_id": last_item_id,
             "last_item_title": last_item_title,
             "last_read_at": last_read_at,
+            "last_opened_at": opened.get(bid, 0) or 0,
             "read_progress": int(prog.get("read_progress") or 0),
             "source": "both" if loc else "account",
             "group_name": rb.get("group_name") or "",
+            "order": order,
+            "serial_count": serial_count,
+            "has_read": has_read,
+            "has_update": has_update,
+            "unread_count": unread_count,
         })
         seen.add(bid)
     for it in local:
         bid = str(it.get("book_id"))
         if bid not in seen:
-            items.append(dict(it, source="local", group_name=""))
+            items.append(dict(it, source="local", group_name="",
+                              order=0, serial_count=0,
+                              has_read=bool(it.get("last_item_id")),
+                              has_update=False, unread_count=0,
+                              last_opened_at=opened.get(bid, 0) or 0))
+    items.sort(key=_shelf_sort_key)
     return {"logged_in": True, "name": name, "items": items}
 
 

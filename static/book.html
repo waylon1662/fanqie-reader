@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>书籍详情 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 <script>
 // 未登录时跳回首页扫码墙（只有登录才能用）
 fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
@@ -29,17 +29,24 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
   <div id="catalogPane"></div>
   <div id="reviewsPane" hidden></div>
 </main>
-<script src="/app.js?v=5"></script>
+<script src="/app.js?v=6"></script>
 <script>
 const bookId = qs("book_id");
 let book = null, inShelf = false, catalog = null, reviewPage = 1, reviewHasMore = false;
+let shelfItems = []; // loadHead 里已拉过的书架，开始阅读时直接复用，不再多问一次 /api/shelf
 
 async function loadHead() {
   try {
-    book = await api("/api/book/" + encodeURIComponent(bookId));
+    // 书详情和书架是两个独立接口，原来串行等两次往返（各约 0.7 秒）。
+    // 并行拉，头图和书名一起出。
+    const [b, shelf] = await Promise.all([
+      api("/api/book/" + encodeURIComponent(bookId)),
+      api("/api/shelf"),
+    ]);
+    book = b;
     document.title = book.title + " · 番茄小说";
-    const shelf = await api("/api/shelf");
-    inShelf = (shelf.items || []).some(it => String(it.book_id) === String(bookId));
+    shelfItems = shelf.items || [];
+    inShelf = shelfItems.some(it => String(it.book_id) === String(bookId));
     renderHead();
   } catch (e) { showError(document.getElementById("head"), e); }
 }
@@ -50,7 +57,7 @@ function renderHead() {
     : "暂无评分";
   document.getElementById("head").innerHTML =
     '<div class="book-head">' +
-    (book.cover ? '<img src="' + esc(book.cover) + '" alt="">' : "") +
+    (book.cover ? '<img src="' + esc(coverSrc(book.cover)) + '" alt="">' : "") +
     '<div style="min-width:0"><div class="title">' + esc(book.title) + "</div>" +
     '<div class="meta">' + esc(book.author || "") +
     (book.categories && book.categories.length ? " · " + esc(book.categories.join(" / ")) : "") +
@@ -65,8 +72,8 @@ function renderHead() {
   document.getElementById("readBtn").onclick = async () => {
     const cat = await ensureCatalog();
     const first = cat.volumes && cat.volumes[0] && cat.volumes[0].chapters[0];
-    const shelf = await api("/api/shelf");
-    const mine = (shelf.items || []).find(it => String(it.book_id) === String(bookId));
+    // 书架已在 loadHead 里拉过，直接用，不再等一次 /api/shelf（省约 1 秒）。
+    const mine = shelfItems.find(it => String(it.book_id) === String(bookId));
     const target = (mine && mine.last_item_id) ? mine.last_item_id : (first && first.item_id);
     if (target) location.href = "/read.html?book_id=" + encodeURIComponent(bookId) + "&item_id=" + encodeURIComponent(target);
   };

@@ -43,7 +43,7 @@ python3 app.py
 | `font_decrypt_reference.py` | SSR 页正文字体解密（参考 fanqie-novel-vscode 的 font.ts） |
 | `static/` | 前端页面与样式（`index.html` 书架、`book.html` 书详情、`read.html` 阅读器） |
 
-运行时生成的文件（已加入 `.gitignore`，不要提交）：`device.json`、`fq_device.json`、`session.json`、`shelf.json`、`v1key.json`、`diag.log`。
+运行时生成的文件（已加入 `.gitignore`，不要提交）：`device.json`、`fq_device.json`、`session.json`、`shelf.json`、`opened.json`、`v1key.json`、`diag.log`、`avatar-cache/`、`cover-cache/`。
 
 ## 免责声明
 

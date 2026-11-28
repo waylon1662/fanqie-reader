@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>阅读 · 番茄小说</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 <script>
 // 未登录时跳回首页扫码墙（只有登录才能用）
 fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function (d) {
@@ -235,7 +235,7 @@ fetch("/api/auth/status").then(function (r) { return r.json(); }).then(function 
 <!-- 图片灯箱：点评论图放大看原图 -->
 <div class="img-lightbox" id="imgLightbox" hidden><img id="imgLightboxImg" src="" alt=""></div>
 
-<script src="/app.js?v=5"></script>
+<script src="/app.js?v=6"></script>
 <script>
 const bookId = qs("book_id");
 const itemId = qs("item_id");
@@ -687,7 +687,7 @@ function fmtCount(n) {
   if (/^\d+$/.test(s)) return Number(s).toLocaleString("en-US");
   return s;
 }
-/* 官方 creationStatus 是数字码：0 连载中，1 已完结（连载书的 status 是 '0'）。
+/* 官方 creationStatus 是数字码：0 连载中，1 已完结（连载书，status 是 '0'）。
    已经是文字就直接用；空就返回 ""，调用方会省略这一列。 */
 function statusText(s) {
   if (s === "0" || s === 0) return "连载中";
@@ -777,6 +777,9 @@ async function loadAll() {
     document.getElementById("chapterBox").innerHTML = '<div class="error">缺少 book_id 或 item_id，请从书籍页进入。</div>';
     return;
   }
+  // 记一次“点开”（fire-and-forget，不等结果、不阻塞正文）：书架按最近打开实时排序，
+  // 回书架时这本就排到同组最前。只记本地 opened.json，不碰官方进度。
+  fetch("/api/shelf/" + encodeURIComponent(bookId) + "/opened", { method: "POST" }).catch(() => {});
   /* 四个独立请求并行发起（原来是串行等：书名 2-3 秒 + 目录冷缓存 2.6 秒 + 官方进度 1 秒，
      加起来打开阅读器要等 5 秒以上）。正文最重要：先等正文立刻渲染；
      书名、目录、官方进度随后补上，不阻塞正文。 */

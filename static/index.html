@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>番茄小说 · 个人阅读站</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 </head>
 <body data-theme="white">
 <header class="topbar">
@@ -67,7 +67,7 @@
   <div class="login-wall-foot">仅供个人阅读使用</div>
 </div>
 
-<script src="/app.js?v=5"></script>
+<script src="/app.js?v=6"></script>
 <script>
 const qEl = document.getElementById("q");
 const resEl = document.getElementById("results");
@@ -76,7 +76,7 @@ let searchOffset = 0, searchHasMore = false, searchQ = "";
 
 function bookCard(b) {
   return '<div class="book-card" onclick="location.href=\'/book.html?book_id=' + esc(b.book_id) + '\'">' +
-    (b.cover ? '<img src="' + esc(b.cover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") +
+    (b.cover ? '<img src="' + esc(coverSrc(b.cover)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") +
     '<div class="info"><div class="title">' + esc(b.title) + "</div>" +
     '<div class="meta">' + esc(b.author || "") + (b.score ? " · ★" + esc(b.score) : "") + (b.category ? " · " + esc(b.category) : "") + "</div>" +
     '<div class="abs">' + esc(b.abstract || "") + "</div></div></div>";
@@ -226,10 +226,10 @@ document.getElementById("logoutBtn").onclick = async () => {
 };
 
 /* ---------- 书架（本地 + 账号合并） ---------- */
-async function loadShelf() {
-  try {
-    const data = await api("/api/shelf");
-    if (!data.logged_in) { showLoginWall(); startQrFlow(); return; }
+/* 上次的书架先存一份在浏览器里：打开书架先把旧的立刻画出来（0 等待），
+   再去后台拉最新的，拉到就重画并更新缓存。数据最多旧 1 次访问，1 秒内就纠正。 */
+const shelfCacheKey = "fq-shelf-cache";
+function renderShelf(data) {
     const items = data.items || [];
     let html = "";
     if (data.remote_error) {
@@ -243,6 +243,9 @@ async function loadShelf() {
           : it.source === "both" ? "两边都有" : "本地";
         const badge = '<span class="shelf-badge">' + badgeText + "</span>";
         const cornerBadge = '<span class="shelf-badge badge-corner">' + badgeText + "</span>";
+        const updateBadge = it.has_update
+          ? '<span class="update-badge">更新' + (it.unread_count ? ' ' + it.unread_count + '章' : '') + "</span>"
+          : "";
         const hasProg = !!it.last_item_id;
         const chip = hasProg
           ? '<span class="chapter-chip"><i class="dot"></i>' + esc(it.last_item_title || "上次读到的章节") + "</span>"
@@ -251,14 +254,27 @@ async function loadShelf() {
           ? '<a class="continue-btn" href="/read.html?book_id=' + esc(it.book_id) + "&item_id=" + esc(it.last_item_id) + '" onclick="return continueReading(event, \'' + esc(it.book_id) + '\', \'' + esc(it.last_item_id) + '\')">▶ 继续阅读</a>'
           : '<a class="continue-btn secondary" href="/book.html?book_id=' + esc(it.book_id) + '">去看目录</a>';
         return '<div class="shelf-item">' + cornerBadge +
-          '<div class="cover">' + (it.cover ? '<img src="' + esc(it.cover) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") + "</div>" +
-          '<div class="info"><div class="title"><a href="/book.html?book_id=' + esc(it.book_id) + '">' + esc(it.title) + "</a>" + badge + "</div>" +
+          '<div class="cover">' + (it.cover ? '<img src="' + esc(coverSrc(it.cover)) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'">' : "") + "</div>" +
+          '<div class="info"><div class="title"><a href="/book.html?book_id=' + esc(it.book_id) + '">' + esc(it.title) + "</a>" + badge + updateBadge + "</div>" +
           '<div class="sub">' + esc(it.author || "") + "</div>" +
           '<div class="shelf-actions">' + chip + action + "</div></div>" +
           '<button class="btn ghost remove-btn" onclick="removeShelf(\'' + esc(it.book_id) + '\')">移出</button></div>';
       }).join("");
     }
     shelfEl.innerHTML = html;
+}
+
+async function loadShelf() {
+  // 先画缓存（有的话立刻出书，不用等 1 秒多的接口）
+  try {
+    const cached = JSON.parse(localStorage.getItem(shelfCacheKey) || "null");
+    if (cached && Array.isArray(cached.items) && cached.items.length) renderShelf(cached);
+  } catch (_) { /* 缓存坏了就当没有 */ }
+  try {
+    const data = await api("/api/shelf");
+    if (!data.logged_in) { showLoginWall(); startQrFlow(); return; }
+    renderShelf(data);
+    try { localStorage.setItem(shelfCacheKey, JSON.stringify(data)); } catch (_) {}
   } catch (e) { showError(shelfEl, e); }
 }
 
@@ -305,6 +321,12 @@ async function continueReading(ev, bookId, fallbackItemId) {
 
 document.getElementById("searchBtn").onclick = () => doSearch(0);
 qEl.addEventListener("keydown", e => { if (e.key === "Enter") doSearch(0); });
+// 先把上次的书架立刻画出来（不用等下面的登录检查，那要 ~1 秒）；
+// checkAuth 跑完后 loadShelf 会拉最新的重画。
+try {
+  const cached = JSON.parse(localStorage.getItem(shelfCacheKey) || "null");
+  if (cached && Array.isArray(cached.items) && cached.items.length) renderShelf(cached);
+} catch (_) { /* 缓存坏了就当没有 */ }
 checkAuth();
 </script>
 </body>

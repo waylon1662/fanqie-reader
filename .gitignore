@@ -5,7 +5,10 @@ device.json
 fq_device.json
 v1key.json
 shelf.json
+opened.json
 diag.log
+avatar-cache/
+cover-cache/
 
 # Python
 __pycache__/

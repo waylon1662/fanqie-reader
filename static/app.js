@@ -37,6 +37,14 @@ function avatarSrc(avatar) {
   }
   return avatar;
 }
+function coverSrc(cover) {
+  // 书封面走 /api/cover 代理：服务端落盘缓存 + 浏览器长缓存，
+  // 直连番茄 CDN 一次要 1-2 秒，重复打开不用再等。其它地址直接用原链接。
+  if (/^https?:\/\/([^/]*\.)?(fqnovelpic\.com|byteimg\.com|toutiaoimg\.com|byteimg\.net)\//i.test(cover)) {
+    return "/api/cover?u=" + encodeURIComponent(cover);
+  }
+  return cover;
+}
 function avatarHtml(user, avatar) {
   const initial = esc((user || "?").trim().charAt(0) || "?");
   if (avatar) {
