@@ -24,7 +24,7 @@
     <input id="q" type="search" placeholder="输入书名或关键词，例如：九星霸体诀" autocomplete="off">
     <button id="searchBtn">搜索</button>
   </div>
-  <p class="hint">搜索走番茄 App 网关；结果为模糊匹配，点书名进详情页。仅供个人阅读使用。如有建议或意见，<a href="#" id="feedbackOpen">可点此提交反馈</a>。<a href="#" id="feedbackView" hidden>查看反馈</a></p>
+  <p class="hint">搜索走番茄 App 网关；结果为模糊匹配，点书名进详情页。仅供个人阅读使用。<span id="feedbackSubmitHint" hidden>如有建议或意见，<a href="#" id="feedbackOpen">可点此提交反馈</a>。</span><a href="#" id="feedbackView" hidden>查看反馈</a></p>
   <div id="feedbackBox" class="feedback-box" hidden>
     <textarea id="feedbackContent" rows="4" maxlength="1000" placeholder="写下你的建议或意见（必填，最多 1000 字）"></textarea>
     <input id="feedbackContact" type="text" maxlength="100" placeholder="联系方式（可选，如邮箱）" autocomplete="off">
@@ -398,7 +398,10 @@ if (new URLSearchParams(location.search).get("login") === "1") {
           : '<div class="empty">暂无反馈。</div>';
       } catch (err) { showError(listEl, err); }
     };
-  }).catch(() => {});
+  }).catch(() => {
+    /* 公开版无查看权限（403）：显示提交入口；私有版成功则只剩查看反馈 */
+    document.getElementById("feedbackSubmitHint").hidden = false;
+  });
 })();
 </script>
 </body>
