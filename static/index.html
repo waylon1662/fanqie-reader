@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>番茄小说 · 个人阅读站</title>
 <link rel="icon" href="/favicon.png">
-<link rel="stylesheet" href="/style.css?v=40">
+<link rel="stylesheet" href="/style.css?v=41">
 </head>
 <body data-theme="white">
 <header class="topbar">
@@ -24,7 +24,18 @@
     <input id="q" type="search" placeholder="输入书名或关键词，例如：九星霸体诀" autocomplete="off">
     <button id="searchBtn">搜索</button>
   </div>
-  <p class="hint">搜索走番茄 App 网关；结果为模糊匹配，点书名进详情页。仅供个人阅读使用。</p>
+  <p class="hint">搜索走番茄 App 网关；结果为模糊匹配，点书名进详情页。仅供个人阅读使用。如有建议或意见，<a href="#" id="feedbackOpen">可点此提交反馈</a>。<a href="#" id="feedbackView" hidden>查看反馈</a></p>
+  <div id="feedbackBox" class="feedback-box" hidden>
+    <textarea id="feedbackContent" rows="4" maxlength="1000" placeholder="写下你的建议或意见（必填，最多 1000 字）"></textarea>
+    <input id="feedbackContact" type="text" maxlength="100" placeholder="联系方式（可选，如邮箱）" autocomplete="off">
+    <input id="feedbackWebsite" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="feedback-honeypot">
+    <div class="feedback-actions">
+      <button class="btn primary" id="feedbackSubmit">提交反馈</button>
+      <button class="btn" id="feedbackCancel">取消</button>
+      <span id="feedbackStatus" class="feedback-status"></span>
+    </div>
+  </div>
+  <div id="feedbackList" class="feedback-box" hidden></div>
   <div id="results"></div>
 
   <h2 class="section-title">我的书架
@@ -343,6 +354,52 @@ if (new URLSearchParams(location.search).get("login") === "1") {
   showLoginWall();
   startQrFlow();
 }
+
+/* ---------- 反馈表单 ---------- */
+(function () {
+  const box = document.getElementById("feedbackBox");
+  const statusEl = document.getElementById("feedbackStatus");
+  document.getElementById("feedbackOpen").onclick = (e) => {
+    e.preventDefault(); box.hidden = !box.hidden;
+    if (!box.hidden) document.getElementById("feedbackContent").focus();
+  };
+  document.getElementById("feedbackCancel").onclick = () => { box.hidden = true; statusEl.textContent = ""; };
+  document.getElementById("feedbackSubmit").onclick = async () => {
+    const content = document.getElementById("feedbackContent").value.trim();
+    if (!content) { statusEl.textContent = "请先填写反馈内容"; return; }
+    statusEl.textContent = "提交中…";
+    try {
+      await api("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content,
+          contact: document.getElementById("feedbackContact").value.trim(),
+          website: document.getElementById("feedbackWebsite").value }) });
+      statusEl.textContent = "已提交，谢谢反馈！";
+      document.getElementById("feedbackContent").value = "";
+      document.getElementById("feedbackContact").value = "";
+      setTimeout(() => { box.hidden = true; statusEl.textContent = ""; }, 1500);
+    } catch (e) { statusEl.textContent = e.message || "提交失败，请稍后再试"; }
+  };
+  /* 私有版才有查看权限：接口通才显示入口，公开版 403 自动隐藏 */
+  api("/api/feedback?limit=0").then(() => {
+    const view = document.getElementById("feedbackView");
+    view.hidden = false;
+    view.onclick = async (e) => {
+      e.preventDefault();
+      const listEl = document.getElementById("feedbackList");
+      if (!listEl.hidden) { listEl.hidden = true; return; }
+      listEl.hidden = false; listEl.innerHTML = '<div class="loading">加载中…</div>';
+      try {
+        const d = await api("/api/feedback");
+        const items = d.items || [];
+        listEl.innerHTML = items.length ? items.map(it =>
+          '<div class="feedback-item"><div class="feedback-meta">' + esc(it.time || "") +
+          (it.contact ? " · " + esc(it.contact) : "") + '</div><div>' +
+          esc(it.content || "").replace(/\n/g, "<br>") + "</div></div>").join("")
+          : '<div class="empty">暂无反馈。</div>';
+      } catch (err) { showError(listEl, err); }
+    };
+  }).catch(() => {});
+})();
 </script>
 </body>
 </html>

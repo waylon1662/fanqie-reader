@@ -10,7 +10,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from datetime import datetime, timezone, timedelta
 import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +31,12 @@ PORT = int(os.environ.get("FQ_PORT", "8091"))
 # 公开托管多用户开关：FQ_MULTI_USER=1 时按浏览器 cookie（fq_uid）区分用户，
 # 每人的番茄会话/书架互不干扰。未开启时（默认，私人站）不设 cookie、不分用户。
 MULTI_USER = os.environ.get("FQ_MULTI_USER", "") in ("1", "true", "yes", "on")
+# 反馈表单：存数据目录 feedback.jsonl（公开版即 /opt/fanqie-reader-pub/feedback.jsonl）。
+# 私有版查看时合并读公开版同名文件（同机双实例部署时），公开版无查看权限。
+DATA_DIR = os.environ.get("FQ_BASE_DIR", BASE_DIR)
+FEEDBACK_FILE = os.environ.get("FQ_FEEDBACK_FILE") or os.path.join(DATA_DIR, "feedback.jsonl")
+_feedback_lock = threading.Lock()
+_feedback_hits = {}  # ip -> [timestamps]，简单限流防刷
 
 STATIC_FILES = {
     "": ("index.html", "text/html; charset=utf-8"),
@@ -208,6 +216,29 @@ def _cover_fetch(url):
         return None
 
 
+
+
+def _feedback_files_for_view():
+    files=[FEEDBACK_FILE]
+    pub="/opt/fanqie-reader-pub/feedback.jsonl"
+    if pub not in files and os.path.exists(pub):
+        files.append(pub)
+    return files
+
+def _load_feedback(limit=200):
+    items=[]
+    for f in _feedback_files_for_view():
+        try:
+            with open(f,encoding="utf-8") as fh:
+                for line in fh:
+                    line=line.strip()
+                    if not line: continue
+                    try: items.append(json.loads(line))
+                    except Exception: continue
+        except OSError:
+            continue
+    items.sort(key=lambda x: x.get("ts",0), reverse=True)
+    return items[:limit]
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -526,6 +557,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "data": {"status": status}})
             return 200
 
+        if path == "/api/feedback":
+            # 查看反馈仅私有版（Authelia 后）；公开版一律拒绝
+            if MULTI_USER:
+                self._send_json({"ok": False, "error": "无权查看"}, 403)
+                return 403
+            try:
+                limit = max(0, min(500, int((q.get("limit") or ["200"])[0] or 200)))
+            except Exception:
+                limit = 200
+            self._send_json({"ok": True, "data": {"items": _load_feedback(limit)}})
+            return 200
+
         if path == "/api/shelf":
             self._send_json({"ok": True, "data": fanqie.merged_shelf()})
             return 200
@@ -561,6 +604,62 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         path = u.path
         parts = [p for p in path.split("/") if p != ""]
+
+        if path == "/api/feedback":
+            body = self._read_body()
+            if not isinstance(body, dict):
+                body = {}
+            # 蜜罐：正常用户看不到 website 字段，填了直接假装成功丢弃
+            if (body.get("website") or "").strip():
+                self._send_json({"ok": True, "data": True})
+                return 200
+            content = (body.get("content") or "").strip()
+            contact = (body.get("contact") or "").strip()
+            if not content:
+                self._send_json({"ok": False, "error": "反馈内容不能为空"}, 400)
+                return 400
+            if len(content) > 1000:
+                self._send_json({"ok": False, "error": "反馈不能超过 1000 字"}, 400)
+                return 400
+            if len(contact) > 100:
+                self._send_json({"ok": False, "error": "联系方式不能超过 100 字"}, 400)
+                return 400
+            ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip() \
+                or self.client_address[0]
+            now = time.time()
+            with _feedback_lock:
+                hits = [t for t in _feedback_hits.get(ip, []) if now - t < 600]
+                if len(hits) >= 3:
+                    self._send_json({"ok": False, "error": "提交太频繁，请稍后再试"}, 429)
+                    return 429
+                hits.append(now)
+                _feedback_hits[ip] = hits
+            uid = ""
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == "fq_uid":
+                    uid = v.strip()
+                    break
+            uid = uid or getattr(self, "_pending_uid", "") or ""
+            entry = {
+                "ts": int(now),
+                "time": datetime.fromtimestamp(now, timezone(timedelta(hours=8))).isoformat(timespec="seconds"),
+                "uid": uid,
+                "ip": ip,
+                "contact": contact,
+                "content": content,
+                "source": "public" if MULTI_USER else "private",
+            }
+            with _feedback_lock:
+                os.makedirs(os.path.dirname(FEEDBACK_FILE) or ".", exist_ok=True)
+                with open(FEEDBACK_FILE, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                try:
+                    os.chmod(FEEDBACK_FILE, 0o600)
+                except OSError:
+                    pass
+            self._send_json({"ok": True, "data": True})
+            return 200
 
         if path == "/api/auth/logout":
             fanqie.clear_session()
